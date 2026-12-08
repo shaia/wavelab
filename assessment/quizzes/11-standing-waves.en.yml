@@ -1,0 +1,177 @@
+module: 11-standing-waves
+questions:
+  - id: Q-11-1
+    type: multiple-choice
+    objectives: [OBJ-11-1]
+    prompt: >-
+      Two identical sinusoidal waves of amplitude A, wavenumber k, and frequency omega travel in
+      opposite directions on a string: psi(x, t) = Re[A e^(i(kx - omega t))] - Re[A e^(i(-kx - omega t))].
+      Which statement accurately describes their sum?
+    choices:
+      - text: It is a standing wave 2 A sin(k x) sin(omega t) whose nodes sit fixed at k x = m pi and whose adjacent antinodes oscillate out of phase by pi.
+        correct: true
+        feedback: >-
+          Right. Factoring out e^(-i omega t) leaves A (e^(i k x) - e^(-i k x)) e^(-i omega t) =
+          2 i A sin(k x) e^(-i omega t), whose real part is 2 A sin(k x) sin(omega t). At each x
+          the two counter-propagating phasors meet at a fixed relative angle 2 k x: where k x = m pi
+          they cancel at every instant (nodes), and where k x = (m + 1/2) pi they align to give
+          peak amplitude 2 A (antinodes), alternating sign across every node.
+      - text: It travels at speed v = omega / k with doubled amplitude 2 A, because both waves share the same speed.
+        correct: false
+        feedback: >-
+          Equal speeds in opposite directions cancel the propagation rather than doubling it. The
+          combined phase no longer depends on (x - v t) or (x + v t); instead it separates into a
+          product sin(k x) sin(omega t). Nodes remain stationary in space and nothing propagates.
+      - text: It cancels to zero everywhere at all times, because the two waves have opposite signs.
+        correct: false
+        feedback: >-
+          The two waves only cancel at all times at the isolated points where sin(k x) = 0 (the
+          nodes). Halfway between adjacent nodes, e^(i k x) and -e^(-i k x) point in the *same*
+          direction in the complex plane, so the string swings to twice the amplitude of either
+          travelling wave alone.
+      - text: Every point on the string reaches its maximum displacement at a different time, as the peak sweeps from one end to the other.
+        correct: false
+        feedback: >-
+          That describes a single travelling wave, where phase varies continuously as k x - omega t.
+          In a standing wave sin(k x) sin(omega t), every point between two adjacent nodes moves in
+          exact lockstep and hits its turning point at the same instant, while points on opposite
+          sides of a node are strictly pi out of phase.
+
+  - id: Q-11-2
+    type: numeric
+    objectives: [OBJ-11-2]
+    prompt: >-
+      A uniform string of length L = 0.80 m and wave speed v = 320 m/s has fixed-free boundary
+      conditions (y(0) = 0 and dy/dx = 0 at x = L). What is the frequency, in Hz, of its second
+      allowed standing mode (n = 2)?
+    answer: 300.0
+    tolerance: 2.0
+    feedback: >-
+      For fixed-free boundary conditions, y(0) = 0 selects sin(k x) and dy/dx(L) = 0 forces
+      cos(k L) = 0, so k_n = (n - 1/2) pi / L for n = 1, 2, 3, ... . The fundamental (n = 1) is
+      f_1 = v / (4 L) = 320 / (4 x 0.80) = 100 Hz, and only odd multiples of f_1 are allowed:
+      f_n = (2 n - 1) f_1. The second allowed mode (n = 2) therefore has f_2 = 3 f_1 = 300 Hz,
+      not 200 Hz — every even harmonic is forbidden by the free end.
+
+  - id: Q-11-3
+    type: multiple-choice
+    objectives: [OBJ-11-3]
+    misconception: pluck-single-frequency
+    prompt: >-
+      A fixed-fixed guitar string is pulled into a triangle at its exact midpoint x_p = L / 2 and
+      released from rest. What does its frequency spectrum contain?
+    choices:
+      - text: All odd harmonics (n = 1, 3, 5, ...) with amplitudes falling as 1/n^2, and no even harmonics at all.
+        correct: true
+        feedback: >-
+          Right. For a triangular pluck at x_p, the modal amplitudes are proportional to
+          sin(n pi x_p / L) / n^2. At x_p = L / 2, sin(n pi / 2) is zero for every even n (each
+          even mode has a node at the midpoint) and +/- 1 for every odd n. The sharp corner at the
+          pluck point excites an infinite comb of odd harmonics decaying as 1/n^2, which an FFT of
+          one point on the string shows immediately.
+      - text: Only the fundamental frequency f_1, because a plucked string vibrates in its lowest mode.
+        correct: false
+        feedback: >-
+          This is the misconception `pluck-single-frequency`. A triangle is not a sine wave: its
+          sharp corner at x_p cannot be matched by sin(pi x / L) alone. Decomposing the triangle
+          into eigenfunctions gives non-zero weights for every odd mode (n = 1, 3, 5, ...), and the
+          fundamental carries 8/pi^2 (about 81%) of the pluck's energy while the remaining 19% sits
+          in the odd overtones.
+      - text: Every integer harmonic (n = 1, 2, 3, ...) with equal amplitude, because the sharp corner excites all frequencies equally.
+        correct: false
+        feedback: >-
+          Two things are wrong here. First, a continuous corner produces amplitudes falling as
+          1/n^2 (module 03's smoothness ladder applied in space), not equal amplitudes. Second,
+          symmetry about x_p = L / 2 forces every antisymmetric (even-n) mode to have zero inner
+          product with the pluck shape.
+      - text: Only the even harmonics (n = 2, 4, 6, ...), because plucking at the midpoint cuts the string in half.
+        correct: false
+        feedback: >-
+          That is what happens when you *hold* a finger lightly at L / 2 to impose a node there
+          (a touch harmonic), not when you *pull* the string aside at L / 2. Pulling at L / 2 puts
+          an antinode at the midpoint, which excites the odd modes and silences the even ones.
+
+  - id: Q-11-4
+    type: numeric
+    objectives: [OBJ-11-4]
+    prompt: >-
+      A fixed-fixed string of length L = 1.0 m and wave speed v = 20 m/s is released from rest in
+      the initial shape psi(x, 0) = 10.0 sin(pi x / L) + 6.0 sin(2 pi x / L), with displacements
+      in mm. What is the displacement psi(x, t), in mm, at x = 0.25 m and t = 0.050 s?
+    answer: -1.07
+    tolerance: 0.05
+    feedback: >-
+      Each mode evolves as an independent harmonic oscillator at its own frequency omega_n =
+      n pi v / L: here omega_1 = 20 pi rad/s (f_1 = 10 Hz, T_1 = 0.10 s) and omega_2 = 40 pi rad/s
+      (f_2 = 20 Hz, T_2 = 0.050 s). At t = 0.050 s, mode 1 has completed half a cycle
+      (cos(omega_1 t) = cos(pi) = -1) while mode 2 has completed a full cycle
+      (cos(omega_2 t) = cos(2 pi) = +1). Evaluating at x = 0.25 m gives
+      psi = 10.0 sin(pi/4)(-1) + 6.0 sin(pi/2)(+1) = -7.071 + 6.000 = -1.07 mm. Multiplying the
+      entire initial shape by -1 forgets that mode 2 oscillates twice as fast as mode 1.
+
+  - id: Q-11-5
+    type: multiple-choice
+    objectives: [OBJ-11-5]
+    misconception: flat-string-no-energy
+    prompt: >-
+      A fixed-fixed string vibrates in a single standing mode psi(x, t) = A sin(k x) cos(omega t)
+      with no damping. At t = T / 4, the string passes through completely flat (psi = 0 everywhere).
+      What is true about its energy at that instant, and about its time-averaged energy flux?
+    choices:
+      - text: The total energy is unchanged and 100% kinetic (peaking at the antinodes), while the time-averaged energy flux is zero everywhere.
+        correct: true
+        feedback: >-
+          Right. At t = T / 4, the slope dy/dx is zero everywhere so potential energy u_P = 0,
+          while the transverse speed dy/dt = -A omega sin(k x) reaches its maximum so kinetic
+          energy u_K holds 100% of the initial energy — measured at 0.9869 mJ against 0.9869 mJ in
+          the module's verification run. Over a full cycle, P(x, t) = (1/4) T k omega A^2 sin(2 k x)
+          sin(2 omega t) averages to zero everywhere: energy sloshes within quarter-wavelength
+          cells and never leaves the string.
+      - text: The string's energy momentarily drops to zero at t = T / 4 and is restored by the tension on the next quarter-cycle.
+        correct: false
+        feedback: >-
+          This is the misconception `flat-string-no-energy`. On an ideal fixed-fixed string no
+          energy can cross the walls (dy/dt = 0 there, so P = 0), so total energy is strictly
+          conserved at every instant. Passing through flat means potential energy is zero, not
+          total energy — every element is flying through equilibrium at peak speed, carrying the
+          entire energy as kinetic energy.
+      - text: The energy is split evenly between kinetic and potential (u_K = u_P pointwise), just as in a travelling wave.
+        correct: false
+        feedback: >-
+          Pointwise equipartition u_K = u_P is a signature of a *one-way* travelling wave (module
+          09), not of a standing wave. In a standing wave the two densities are out of phase in
+          both space and time: all potential near the nodes at t = 0, all kinetic near the
+          antinodes at t = T / 4. Only their cycle averages match.
+      - text: The energy is stored inside the fixed end supports at t = T / 4 and flows back onto the string as it bends again.
+        correct: false
+        feedback: >-
+          A rigid fixed end never moves (dy/dt = 0), so the energy flux P = -T (dy/dx)(dy/dt) is
+          identically zero at both walls at every instant. No joule ever enters or leaves the
+          supports; the energy never leaves the string at all.
+
+  - id: Q-11-6
+    type: short-answer
+    objectives: [OBJ-11-2]
+    prompt: >-
+      An infinite ideal string supports waves at every continuous frequency, whereas a string
+      clamped at x = 0 and x = L supports only discrete frequencies f_n = n v / (2 L). Explain
+      why boundaries quantize the spectrum from *both* viewpoints used in this module: (1) as an
+      eigenvalue problem, and (2) as two travelling waves reflecting between the ends.
+    discussion: >-
+      (1) Eigenvalue viewpoint: seeking separated solutions psi(x, t) = phi(x) cos(omega t) turns
+      the wave equation into phi'' + k^2 phi = 0 with k = omega / v, whose general solution
+      C sin(k x) + D cos(k x) exists for any real k. Imposing phi(0) = 0 kills the cosine (D = 0),
+      and imposing phi(L) = 0 without setting C = 0 forces sin(k L) = 0, leaving only the discrete
+      eigenvalues k_n = n pi / L (n = 1, 2, ...) and hence f_n = v k_n / (2 pi) = n v / (2 L).
+      Changing a boundary to free (phi' = 0) replaces sin(k L) = 0 with cos(k L) = 0, shifting the
+      ladder to odd quarter-wavelengths k_n = (n - 1/2) pi / L.
+
+      (2) Counter-propagating / reflection viewpoint: a wave on a finite string bounces back and
+      forth between the two ends with module 10's reflection coefficients r = -1 (a phase shift
+      of pi at a fixed end) or r = +1 (zero phase shift at a free end). For a standing pattern to
+      reinforce itself rather than interfere destructively over repeated round trips, the total
+      phase gained in one round trip of length 2 L — propagation 2 k L plus the two end shifts —
+      must be an integer multiple of 2 pi. Two fixed ends contribute pi + pi = 2 pi, giving
+      2 k L = 2 n pi => k_n = n pi / L; one fixed and one free end contribute pi + 0 = pi, giving
+      2 k L + pi = 2 n pi => k_n = (n - 1/2) pi / L. Both pictures say the same thing: the
+      boundaries, not the medium, select the integers.

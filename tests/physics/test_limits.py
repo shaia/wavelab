@@ -1450,3 +1450,112 @@ def test_a_transmitted_pulse_can_stand_taller_than_the_wave_that_made_it():
     assert power_transmitted < 0.34 < power_reflected
     assert abs(power_transmitted - (z2 / z1) * transmitted**2) < 1e-2
     assert power_reflected + power_transmitted == pytest.approx(1.0)
+
+
+def test_standing_modes_are_orthonormal_and_obey_their_boundary_conditions():
+    """All three boundary families produce orthonormal bases satisfying their end conditions."""
+    length = 1.5
+    x = np.linspace(0.0, length, 3001)
+    dx = x[1] - x[0]
+
+    for boundary in ("fixed-fixed", "fixed-free", "free-free"):
+        k = waves.mode_wavenumbers(6, length, boundary)
+        start = 0 if boundary == "free-free" else 1
+        shapes = [waves.mode_shape(x, start + i, length, boundary) for i in range(6)]
+        gram = np.array(
+            [[float(np.trapezoid(fi * fj, x)) for fj in shapes] for fi in shapes]
+        )
+        assert np.allclose(gram, np.eye(6), atol=1e-6), f"not orthonormal for {boundary}"
+
+        for i, phi in enumerate(shapes):
+            if boundary == "fixed-fixed":
+                assert abs(phi[0]) < 1e-12 and abs(phi[-1]) < 1e-12
+                assert np.isclose(k[i], (i + 1) * np.pi / length)
+            elif boundary == "fixed-free":
+                assert abs(phi[0]) < 1e-12
+                # Zero slope at x = L: one-sided O(dx^2) difference.
+                slope_end = (3.0 * phi[-1] - 4.0 * phi[-2] + phi[-3]) / (2.0 * dx)
+                assert abs(slope_end) < 1e-4 * np.max(np.abs(phi)) * k[i]
+                assert np.isclose(k[i], (i + 0.5) * np.pi / length)
+            else:
+                slope_start = (-3.0 * phi[0] + 4.0 * phi[1] - phi[2]) / (2.0 * dx)
+                slope_end = (3.0 * phi[-1] - 4.0 * phi[-2] + phi[-3]) / (2.0 * dx)
+                scale = max(1.0, k[i]) * np.max(np.abs(phi))
+                assert abs(slope_start) < 1e-4 * scale and abs(slope_end) < 1e-4 * scale
+                assert np.isclose(k[i], i * np.pi / length)
+
+
+def test_a_two_mode_standing_wave_equals_two_counter_propagating_dalembert_waves():
+    """Reconciliation of the two standing-wave pictures to machine precision.
+
+    A fixed-fixed standing wave released from rest is literally half a right-mover plus half
+    a left-mover of the same odd-periodic profile: `dalembert_solution` on the unbounded line
+    with y0(x) = sum_n a_n phi_n(x) reproduces `modal_synthesize` on [0, L] to 1e-15.
+    """
+    length = 1.2
+    x = np.linspace(0.0, length, 401)
+    times = np.linspace(0.0, 0.15, 25)
+    a = np.array([0.005, 0.0, -0.002])  # modes 1 and 3
+
+    modal = waves.modal_synthesize(a, x, times, length, STRING_SPEED, "fixed-fixed")
+
+    def y0_unbounded(s: np.ndarray) -> np.ndarray:
+        return (
+            a[0] * waves.mode_shape(s, 1, length, "fixed-fixed")
+            + a[2] * waves.mode_shape(s, 3, length, "fixed-fixed")
+        )
+
+    travelling = waves.dalembert_solution(y0_unbounded, STRING_SPEED, x, times)
+    assert np.allclose(modal, travelling, rtol=0.0, atol=1e-15)
+
+
+def test_pluck_position_silences_harmonics_whose_node_sits_at_the_pluck():
+    """Plucking at L/m silences every multiple of m — and numerical projection matches exact a_n."""
+    length = 1.0
+    x = np.linspace(0.0, length, 4001)
+    height = 0.01
+
+    for divisor in (2, 3, 5):
+        xp = length / divisor
+        psi0 = waves.pluck_shape(x, length, xp, height)
+        numeric = waves.modal_decompose(psi0, x, length, 15, "fixed-fixed")
+        exact = waves.pluck_coefficients(15, length, xp, height)
+        assert np.allclose(numeric, exact, atol=1e-6)
+
+        # Every multiple of `divisor` is absent; the fundamental is present.
+        multiples = np.arange(divisor - 1, 15, divisor)
+        assert np.max(np.abs(exact[multiples])) < 1e-16
+        assert np.max(np.abs(numeric[multiples])) < 1e-7
+        assert abs(exact[0]) > 1e-3
+
+
+def test_free_free_zero_mode_translates_rigidly_and_struck_string_matches_fdtd():
+    """Free-free n = 0 carries centre-of-mass motion; initial velocity evolves as sin(omega t)."""
+    length = 1.0
+    x = np.linspace(0.0, length, 401)
+    v_cm = 0.3
+    a0 = np.array([0.002 * np.sqrt(length), 0.0])
+    b0 = np.array([v_cm * np.sqrt(length), 0.0])
+    t = np.array([0.0, 0.25, 0.5])
+    rigid = waves.modal_synthesize(a0, x, t, length, STRING_SPEED, "free-free", b=b0)
+    expected = (0.002 + v_cm * t)[:, np.newaxis] * np.ones_like(x)[np.newaxis, :]
+    assert np.allclose(rigid, expected, atol=1e-15)
+
+    k = waves.mode_wavenumbers(2, length, "free-free")
+    e_cm = waves.modal_energies(a0, k, STRING_SPEED, STRING_MU, b=b0)
+    assert np.isclose(e_cm[0], 0.5 * (STRING_MU * length) * v_cm**2)
+
+    # Struck fixed-fixed string (zero initial shape, smooth velocity) vs FDTD.
+    dx = length / 400
+    x_grid = np.arange(401) * dx
+    v0 = 0.2 * np.sin(np.pi * x_grid / length) - 0.08 * np.sin(2.0 * np.pi * x_grid / length)
+    b_strike = waves.modal_decompose(v0, x_grid, length, 4, "fixed-fixed")
+    dt = 0.5 * dx / STRING_SPEED
+    n_steps = 200
+    run = waves.simulate_string(
+        np.zeros_like(x_grid), v0, dx, dt, STRING_TENSION, STRING_MU, n_steps
+    )
+    modal = waves.modal_synthesize(
+        np.zeros(4), x_grid, run.times[-1], length, STRING_SPEED, "fixed-fixed", b=b_strike
+    )
+    assert np.max(np.abs(run.y[-1] - modal)) / np.max(np.abs(modal)) < 5e-4

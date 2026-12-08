@@ -341,7 +341,7 @@ peaks where the odd harmonics are, and near-silence between them.
 (03-fourier-series-transfer)=
 ## Transfer the idea
 
-- **Standing waves (module `11-standing-waves`).** A string clamped at both ends admits only
+- **Standing waves ([module 11](../fourier-waves/11-standing-waves.md)).** A string clamped at both ends admits only
   those shapes that fit the boundary — the same discreteness argument that opened this module,
   with $\sin k_n x$ in place of $e^{\ii n\omega_0 t}$. An arbitrary pluck is decomposed into
   modes by an integral that is orthogonality again, and each mode then evolves as its own

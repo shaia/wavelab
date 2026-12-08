@@ -668,3 +668,59 @@ def test_the_measured_reflection_coefficient_converges_on_the_formula_at_second_
 
     assert np.all(ratios > 3.0) and np.all(ratios < 5.0), f"errors {errors} are not fourfold"
     assert errors[-1] < 5e-5
+
+
+def test_modal_truncation_error_of_a_pluck_falls_as_n_to_the_minus_three_halves():
+    """A plucked string has a corner, so its modal L^2 error falls as N^(-3/2).
+
+    Module 03's smoothness ladder moved to space: a corner's coefficients decay as 1/n^2,
+    so the tail sum__{n>N} a_n^2 scales as integral_N^inf n^(-4) dn ~ N^(-3), and its square
+    root — the L^2 reconstruction error — scales as N^(-3/2). Tested at an asymmetric pluck
+    point (x_p = 0.31 L) so no simple family of harmonics is accidentally missing.
+    """
+    length = 1.0
+    pluck_point = 0.31
+    x = np.linspace(0.0, length, 4001)
+    exact = waves.pluck_shape(x, length, pluck_point, height=0.01)
+
+    orders = [8, 16, 32, 64, 128]
+    errors = []
+    for n_modes in orders:
+        coeffs = waves.pluck_coefficients(n_modes, length, pluck_point, height=0.01)
+        reconstructed = waves.modal_synthesize(coeffs, x, 0.0, length, STRING_SPEED, "fixed-fixed")
+        l2_err = float(np.sqrt(np.trapezoid((reconstructed - exact) ** 2, x)))
+        errors.append(l2_err)
+
+    exponent = scaling_exponent(orders, errors)
+    assert abs(exponent - (-1.5)) < 0.08, f"expected -1.5, measured {exponent:.3f}"
+    assert errors[-1] < 1e-5
+
+
+def test_modal_synthesis_and_fdtd_converge_at_second_order_on_a_confined_string():
+    """Two completely different solvers — modal sum vs leapfrog FDTD — agree to O(dx^2).
+
+    `modal_synthesize` evolves independent harmonic oscillators on eigenfunctions;
+    `simulate_string` steps grid neighbours with no notion of modes or sine functions.
+    For a smooth superposition of three fixed-fixed modes evolved for 0.7 of a fundamental
+    period, their L^2 discrepancy shrinks fourfold per grid halving.
+    """
+    length = 1.0
+    a = np.array([0.004, -0.002, 0.001])
+    t_final = 0.7 * (2.0 * length / STRING_SPEED)
+
+    def discrepancy(cells: int) -> float:
+        dx = length / cells
+        x = np.arange(cells + 1) * dx
+        y0 = waves.modal_synthesize(a, x, 0.0, length, STRING_SPEED, "fixed-fixed")
+        dt = 0.5 * dx / STRING_SPEED
+        n_steps = int(round(t_final / dt))
+        t_hit = n_steps * dt
+        run = waves.simulate_string(
+            y0, np.zeros_like(y0), dx, dt, STRING_TENSION, STRING_MU, n_steps
+        )
+        modal = waves.modal_synthesize(a, x, t_hit, length, STRING_SPEED, "fixed-fixed")
+        return float(np.sqrt(np.trapezoid((run.y[-1] - modal) ** 2, x)))
+
+    study = convergence_study(discrepancy, [40, 80, 160, 320], 0.0)
+    assert abs(study.observed_order - 2.0) < 0.05
+    assert study.errors[-1] < 1e-6

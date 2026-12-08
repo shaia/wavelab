@@ -435,3 +435,44 @@ def test_an_impedance_is_a_mass_per_unit_time_and_the_junction_ratios_are_pure_n
 
     for value in (*waves.junction_coefficients(0.2, 0.4), *waves.power_coefficients(0.2, 0.4)):
         assert isinstance(value, float)
+
+
+def test_standing_mode_wavenumbers_amplitudes_and_energies_have_consistent_units():
+    """k_n in 1/m, phi_n in m^(-1/2), a_n in m^(3/2), and (1/2) mu (v k_n)^2 a_n^2 in joules.
+
+    Choosing L^2-orthonormal mode shapes fixes the units of every modal quantity:
+    integral phi_n^2 dx = 1 gives phi_n units of m^(-1/2), so the inner product
+    a_n = integral y0 phi_n dx carries m^(3/2), and the mode energy (1/2) mu omega_n^2 a_n^2
+    lands straight on joules with no length factor left over.
+    """
+    length = Quantity(1.2, "m")
+    density = Quantity(0.01, "kg/m")
+    speed = Quantity(20.0, "m/s")
+    displacement = Quantity(0.005, "m")
+
+    k1 = np.pi / length
+    omega1 = speed * k1
+    phi_scale = (2.0 / length) ** 0.5
+    a_scale = displacement * phi_scale * length
+    b_scale = (displacement / Quantity(1.0, "s")) * phi_scale * length
+
+    assert k1.check("1/[length]")
+    assert omega1.check("1/[time]")
+    assert (a_scale * phi_scale).check("[length]")
+    assert (0.5 * density * omega1**2 * a_scale**2).check("[energy]")
+    assert (0.5 * density * b_scale**2).check("[energy]")
+
+    x = np.linspace(0.0, 1.2, 101)
+    k = waves.mode_wavenumbers(4, 1.2, "fixed-fixed")
+    assert k.dtype == np.float64 and k.shape == (4,)
+    assert waves.mode_shape(x, 1, 1.2, "fixed-fixed").dtype == np.float64
+    psi0 = waves.pluck_shape(x, 1.2, 0.3, 0.005)
+    a = waves.modal_decompose(psi0, x, 1.2, 4, "fixed-fixed")
+    assert a.dtype == np.float64 and a.shape == (4,)
+    assert waves.pluck_coefficients(4, 1.2, 0.3, 0.005).dtype == np.float64
+    assert waves.modal_synthesize(a, x, 0.02, 1.2, 20.0, "fixed-fixed").shape == x.shape
+    assert waves.modal_synthesize(a, x, np.array([0.0, 0.02]), 1.2, 20.0, "fixed-fixed").shape == (
+        2,
+        x.size,
+    )
+    assert waves.modal_energies(a, k, 20.0, 0.01).dtype == np.float64

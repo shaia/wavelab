@@ -514,3 +514,33 @@ def test_a_noisy_wattmeter_recovers_the_mean_power_only_if_it_differences_two_wa
     other_family = seed_study(_power_by_cross_differencing, n_seeds=32, base_seed=77)
     combined = float(np.hypot(honest.standard_error, other_family.standard_error))
     assert abs(honest.mean - other_family.mean) < 3.0 * combined
+
+
+def test_wave_speed_fitted_from_noisy_standing_mode_frequencies_is_unbiased():
+    """Fitting f_n = n v / (2 L) across noisy mode peaks recovers v = sqrt(T/mu) within error bars.
+
+    Lab 11 measures the wave speed without ever watching a pulse cross the string: excite
+    several standing modes, read their frequencies with Gaussian measurement jitter, and fit
+    the slope of f_n against mode number n through the origin. Because the slope is linear in
+    the measured frequencies, the estimator is unbiased and its error shrinks as 1/sqrt(M).
+    """
+    length = 0.65
+    tension = 65.0
+    mu = 0.0012
+    true_speed = waves.wave_speed(tension, mu)
+    modes = np.arange(1, 9, dtype=float)
+    exact_freqs = modes * true_speed / (2.0 * length)
+    freq_noise = 1.5  # Hz per mode peak
+
+    def measure_speed(rng: np.random.Generator) -> float:
+        noisy_freqs = measurement.add_noise(exact_freqs, freq_noise, rng)
+        slope = float(np.dot(modes, noisy_freqs) / np.dot(modes, modes))
+        return 2.0 * length * slope
+
+    study = seed_study(measure_speed, n_seeds=64, base_seed=11)
+    assert study.agrees_with(true_speed, n_sigma=3.0)
+    assert study.relative_spread < 0.02
+
+    other = seed_study(measure_speed, n_seeds=64, base_seed=99)
+    combined = float(np.hypot(study.standard_error, other.standard_error))
+    assert abs(study.mean - other.mean) < 3.0 * combined

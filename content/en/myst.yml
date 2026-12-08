@@ -61,6 +61,12 @@ project:
         - file: waves/09-wave-energy-problems.md
         - file: waves/10-impedance.md
         - file: waves/10-impedance-problems.md
+    # Part IV — Fourier methods stop describing signals and become the physics of waves:
+    # confined standing modes, wave packets, and dispersion.
+    - title: Fourier waves
+      children:
+        - file: fourier-waves/11-standing-waves.md
+        - file: fourier-waves/11-standing-waves-problems.md
 site:
   template: book-theme
   options:

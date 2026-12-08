@@ -1,6 +1,6 @@
 # Part 4 — Standing Waves, Fourier Modes, and Dispersion — Implementation Plan
 
-> **Master plan:** §11 (Part IV). **Modules:** `11-standing-waves`, `12-wave-packets`, `13-dispersion`. **Status:** planned.
+> **Master plan:** §11 (Part IV). **Modules:** `11-standing-waves`, `12-wave-packets`, `13-dispersion`. **Status:** in progress — `11-standing-waves` built.
 > Canonical numbering, invariants, and conflict log: [README.md](README.md).
 
 ## 1. Part overview and narrative arc
@@ -61,7 +61,7 @@ measurements in the labs.
 
 | Module id | Content path | Title | Master-plan notebooks | Textbook companion | Status |
 |---|---|---|---|---|---|
-| `11-standing-waves` | `content/en/fourier-waves/11-standing-waves.md` | Standing waves: boundaries quantize | 4.1 + 4.2 | French, vibrating string & normal modes; Georgi, boundary conditions & Fourier on a string | planned |
+| `11-standing-waves` | `content/en/fourier-waves/11-standing-waves.md` | Standing waves: boundaries quantize | 4.1 + 4.2 | French, vibrating string & normal modes; Georgi, boundary conditions & Fourier on a string | **built** |
 | `12-wave-packets` | `content/en/fourier-waves/12-wave-packets.md` | Wave packets: phase and group velocity | 4.3 | Georgi, group velocity; MIT 8.03 dispersion lectures | planned |
 | `13-dispersion` | `content/en/fourier-waves/13-dispersion.md` | Dispersion: how media sort waves | 4.4 | Georgi, dispersion; Hecht, dispersion in matter (preview only) | planned |
 
@@ -138,7 +138,7 @@ kinematics (12), dispersion (13).
 
 ## 5. Module specifications
 
-### 5.1 `11-standing-waves` — Standing waves: boundaries quantize
+### 5.1 `11-standing-waves` — Standing waves: boundaries quantize (as built)
 
 - **Identity and scope:** master-plan notebooks 4.1 + 4.2 merged (§8). Confined 1-D waves only;
   stiff-string dispersion deferred to 13's problem set, driven string resonance to 26.
@@ -245,6 +245,44 @@ kinematics (12), dispersion (13).
 - **Open questions for the author:** does free-free (needs a rod or air column as prop) stay in
   core or move to advanced; is per-mode audio worth the JupyterLite audio dependency (same question
   as module 03 — decide once).
+- **Open questions, as resolved when built.** Both decisions follow the module's objectives and
+  earlier precedent. Free–free stays in core alongside fixed–fixed and fixed–free (with open–open
+  organ pipes and suspended rods as the physical props), because `OBJ-11-2` requires deriving all
+  three boundary ladders; only the $n = 0$ rigid-translation mode moves to `advanced` as planned.
+  Per-mode browser audio is omitted to match module 03 and keep the JupyterLite bootstrap free of
+  audio dependencies; the guitar / phone-spectrogram WAV measurement lives in Problem 7.
+- **As-built deviations from this section.** Five, each pinned by tests or forced by invariants.
+
+  (1) **`pluck_coefficients` was added beyond §4's list.** §4 named `pluck_shape` and noted that
+  its closed-form $a_n$ serve as the test reference. Invariant 3 forbids the laboratory, renderer,
+  and tests from duplicating that physics formula, so `waves.pluck_coefficients` was added beside
+  `pluck_shape` (matching `09-wave-energy`'s addition of `sinusoidal_mean_power`).
+
+  (2) **`modal_synthesize` and `modal_energies` gained an optional `b` initial-velocity argument.**
+  Omitting `b` preserves §4's exact pluck-release signature; passing `b = modal_decompose(v0, ...)`
+  lets the advanced section, Problem 6 (struck piano vs. plucked guitar), and the free–free $n = 0$
+  rigid-translation mode ($a_0 + b_0 t$, $E_0 = \tfrac12\mu b_0^2$) call the library directly
+  instead of re-implementing sine-in-time evolution.
+
+  (3) **Orthonormal $L^2$ basis ($\sqrt{2/L}\sin k_n x$) reconciled with the unnormalized Fourier
+  sine coefficient.** §4's `modal_energies(a, k, v, mu)` takes no `length` argument, which requires
+  $\int_0^L \phi_n^2\,\mathrm{d}x = 1$ (units $\text{m}^{-1/2}$ for $\phi_n$, $\text{m}^{3/2}$ for
+  $a_n$). The page derives this normalization explicitly and shows its exact conversion
+  $c_n = \sqrt{2/L}\,a_n$ to module 03's unit-peak Fourier sine amplitude.
+
+  (4) **The noisy mode-frequency measurement uncovered the $\sqrt{\sum n^2}$ leverage-arm lesson.**
+  Lab step (6) fits $v \pm \sigma_v$ from eight noisy mode frequencies ($1.5\text{ Hz}$ jitter on a
+  guitar-scale string). Comparing against reading $v = 2 L f_1$ from the fundamental alone shows a
+  $14.3\times$ theoretical precision gain ($\sqrt{\sum_{n=1}^8 n^2} = \sqrt{204}$, observed
+  $11.3\times$ over 64 seeds) rather than $\sqrt{8} = 2.83\times$, because higher harmonics carry a
+  longer lever arm for the same absolute reading jitter. Both estimators are pinned in
+  `tests/physics/test_seeds.py`.
+
+  (5) **Glossary and media.** `eigenfunction` (פונקציה עצמית) was deposited beyond §5.1's five-key
+  list (where `standing-wave` already existed and was cited). Both animations (`standing-two-waves`
+  and `standing-pluck-modes`) use two-panel layouts: `standing-two-waves` pairs the two travelling
+  halves above with `simulate_string`'s $u_K$ and $u_P$ densities below so the `flat-string-no-energy`
+  falsifier is visible right on the page.
 
 ### 5.2 `12-wave-packets` — Wave packets: phase and group velocity
 

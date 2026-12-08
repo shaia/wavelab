@@ -439,7 +439,7 @@ be the simplest place to meet it.
   probability current. Nothing is conserved differently; only the density changes its name.
 :::
 
-- **Standing waves.** `11-standing-waves` puts walls at both ends and asks where the energy goes
+- **Standing waves.** [Module 11](../fourier-waves/11-standing-waves.md) puts walls at both ends and asks where the energy goes
   when the flux averages to zero. The answer — that it is stored, sloshing between kinetic and
   potential a quarter wavelength at a time, rather than transported — starts from this module's
   last verification.
