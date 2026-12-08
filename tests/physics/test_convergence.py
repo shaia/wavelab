@@ -724,3 +724,18 @@ def test_modal_synthesis_and_fdtd_converge_at_second_order_on_a_confined_string(
     study = convergence_study(discrepancy, [40, 80, 160, 320], 0.0)
     assert abs(study.observed_order - 2.0) < 0.05
     assert study.errors[-1] < 1e-6
+
+
+def test_group_velocity_central_difference_converges_at_second_order():
+    """Central differencing of omega(k) converges as O(dk^2) across dispersive families."""
+    k0 = 2.0
+    g = 9.81
+    exact_vg = 0.5 * np.sqrt(g / k0)
+    steps = [0.08, 0.04, 0.02, 0.01, 0.005]
+    errors = [
+        abs(waves.group_velocity(lambda k: waves.omega_deep_water(k, g=g), k0, dk=step) - exact_vg)
+        for step in steps
+    ]
+    exponent = scaling_exponent(steps, errors)
+    assert abs(exponent - 2.0) < 0.05, f"expected O(dk^2), measured order {exponent:.3f}"
+    assert errors[-1] < 1e-6

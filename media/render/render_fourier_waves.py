@@ -257,6 +257,138 @@ def render_standing_pluck_modes(
     )
 
 
+# ---------------------------------------------------------------------------
+# Module 12: wave packets — phase and group velocity
+# ---------------------------------------------------------------------------
+
+
+def _render_packet_kinematics(
+    omega_of_k,
+    filename: str,
+    n_frames: int = 200,
+    duration: float = 17.0,
+) -> None:
+    """Shared renderer for a narrowband packet showing crest vs. envelope-centroid motion.
+
+    Top panel: real wave field Re[psi(x, t)] (solid blue) inside its envelope +/- |psi(x, t)|
+    (dashed green), with a green dot on the envelope centroid and an orange dot riveted to one
+    carrier crest tracked directly by `waves.track_crest`, trailing its path across the packet.
+
+    Bottom panel: space-time diagram (x horizontal, t vertical) sharing the x-axis with the
+    wave above, plotting the worldlines of the centroid (green) and the marked crest (orange).
+    In deep water the two lines cross (v_p = 2 v_g); in a nondispersive medium they stay
+    strictly parallel (v_p = v_g).
+    """
+    n = 2048
+    domain = 200.0
+    dx = domain / n
+    x = (np.arange(n) - n // 2) * dx
+    k0 = 2.0
+    sigma = 5.0
+    x0 = -20.0
+    wavelength = 2.0 * np.pi / k0
+
+    psi0 = waves.gaussian_packet(x, k0, sigma, x0=x0)
+    times = np.linspace(0.0, duration, n_frames)
+    history = waves.propagate_dispersive(psi0, dx, omega_of_k, times)
+    real_y = np.real(history)
+    env = waves.envelope(history, dx)
+    xc = waves.envelope_centroid(x, history)
+
+    crest_start = x0 - 3.0 * wavelength
+    crest_x = waves.track_crest(x, history, x_start=crest_start, max_step=0.45 * wavelength)
+    crest_y = np.array(
+        [float(np.interp(cx, x, real_y[i])) for i, cx in enumerate(crest_x)], dtype=float
+    )
+    centroid_env = np.array(
+        [float(np.interp(cx, x, env[i])) for i, cx in enumerate(xc)], dtype=float
+    )
+
+    x_min, x_max = -44.0, 22.0
+    mask = (x >= x_min) & (x <= x_max)
+    x_view = x[mask]
+    real_view = real_y[:, mask]
+    env_view = env[:, mask]
+
+    fig, (wave_ax, st_ax) = plt.subplots(
+        2, 1, figsize=(9.0, 5.0), dpi=DPI, sharex=True, gridspec_kw={"height_ratios": [1.35, 1.0]}
+    )
+
+    wave_ax.set_xlim(x_min, x_max)
+    wave_ax.set_ylim(-1.25, 1.25)
+    wave_ax.set_ylabel("y")
+    wave_ax.axhline(0.0, color="0.88", lw=0.8)
+    (env_pos_line,) = wave_ax.plot([], [], color=GREEN, lw=1.3, ls="--", alpha=0.85)
+    (env_neg_line,) = wave_ax.plot([], [], color=GREEN, lw=1.3, ls="--", alpha=0.85)
+    (wave_line,) = wave_ax.plot([], [], color=BLUE, lw=1.7, zorder=3)
+    (centroid_guide,) = wave_ax.plot([], [], color=GREEN, lw=1.0, ls=":", alpha=0.75)
+    (crest_trail,) = wave_ax.plot([], [], color=ORANGE, lw=1.3, alpha=0.55, zorder=4)
+    (centroid_dot,) = wave_ax.plot([], [], "o", color=GREEN, markersize=7.5, zorder=5)
+    (crest_dot,) = wave_ax.plot([], [], "o", color=ORANGE, markersize=8.5, zorder=6)
+
+    st_ax.set_xlim(x_min, x_max)
+    st_ax.set_ylim(0.0, duration * 1.03)
+    st_ax.set_xlabel("x (m)")
+    st_ax.set_ylabel("t (s)")
+    # Faint reference rays showing exact group and phase speeds from the initial positions.
+    vg = waves.group_velocity(omega_of_k, k0)
+    vp = waves.phase_velocity(omega_of_k, k0)
+    st_ax.plot(x0 + vg * times, times, color=GREEN, lw=1.0, ls=":", alpha=0.35)
+    st_ax.plot(crest_start + vp * times, times, color=ORANGE, lw=1.0, ls=":", alpha=0.35)
+    (st_centroid_line,) = st_ax.plot([], [], color=GREEN, lw=2.0)
+    (st_crest_line,) = st_ax.plot([], [], color=ORANGE, lw=2.0)
+    (st_centroid_dot,) = st_ax.plot([], [], "o", color=GREEN, markersize=6.5, zorder=5)
+    (st_crest_dot,) = st_ax.plot([], [], "o", color=ORANGE, markersize=7.0, zorder=6)
+    fig.tight_layout()
+
+    def update(frame: int):
+        env_pos_line.set_data(x_view, env_view[frame])
+        env_neg_line.set_data(x_view, -env_view[frame])
+        wave_line.set_data(x_view, real_view[frame])
+        centroid_guide.set_data([xc[frame], xc[frame]], [0.0, centroid_env[frame]])
+        centroid_dot.set_data([xc[frame]], [centroid_env[frame]])
+        crest_dot.set_data([crest_x[frame]], [crest_y[frame]])
+        start_trail = max(0, frame - 60)
+        crest_trail.set_data(crest_x[start_trail : frame + 1], crest_y[start_trail : frame + 1])
+
+        st_centroid_line.set_data(xc[: frame + 1], times[: frame + 1])
+        st_crest_line.set_data(crest_x[: frame + 1], times[: frame + 1])
+        st_centroid_dot.set_data([xc[frame]], [times[frame]])
+        st_crest_dot.set_data([crest_x[frame]], [times[frame]])
+        return (
+            env_pos_line,
+            env_neg_line,
+            wave_line,
+            centroid_guide,
+            crest_trail,
+            centroid_dot,
+            crest_dot,
+            st_centroid_line,
+            st_crest_line,
+            st_centroid_dot,
+            st_crest_dot,
+        )
+
+    save(FuncAnimation(fig, update, frames=n_frames, blit=False), fig, filename)
+
+
+def render_packet_deep_water(n_frames: int = 200) -> None:
+    """Signature deep-water packet: crests born at the rear, overtaking the group at v_p = 2 v_g."""
+    _render_packet_kinematics(waves.omega_deep_water, "packet-deep-water", n_frames=n_frames)
+
+
+def render_packet_nondispersive(n_frames: int = 200) -> None:
+    """Same packet under omega = v |k| with v = v_g(water): crest and centroid stay locked."""
+    v_match = waves.group_velocity(waves.omega_deep_water, 2.0)
+    _render_packet_kinematics(
+        lambda k: waves.omega_nondispersive(k, v_match),
+        "packet-nondispersive",
+        n_frames=n_frames,
+    )
+
+
 if __name__ == "__main__":
     render_standing_two_waves()
     render_standing_pluck_modes()
+    render_packet_deep_water()
+    render_packet_nondispersive()

@@ -1,0 +1,96 @@
+[
+  {
+    "question": "Gravity waves on deep water obey omega(k) = sqrt(g k) with g = 9.81 m/s^2. At wavenumber k0 = 2.4525 rad/m, compute the group velocity v_g = d omega / dk, in m/s.",
+    "type": "numeric",
+    "answers": [
+      {
+        "range": [
+          0.98,
+          1.02
+        ],
+        "correct": true,
+        "feedback": "For omega(k) = sqrt(g k), the phase velocity is v_p = omega / k = sqrt(g / k) and the group velocity is v_g = d omega / dk = (1/2) sqrt(g / k) = v_p / 2. At k0 = 2.4525 rad/m, g / k0 = 9.81 / 2.4525 = 4.00 m^2/s^2, so v_p = 2.00 m/s and v_g = 1.00 m/s. An answer of 2.00 m/s is the phase velocity (the crest speed), twice as large as the group velocity."
+      }
+    ]
+  },
+  {
+    "question": "Two equal-amplitude travelling waves have wavenumbers k_1 = 3.10 rad/m (omega_1 = 6.50 rad/s) and k_2 = 2.90 rad/m (omega_2 = 6.10 rad/s). What is the speed of their beat envelope, in m/s?",
+    "type": "numeric",
+    "answers": [
+      {
+        "range": [
+          1.97,
+          2.03
+        ],
+        "correct": true,
+        "feedback": "Superposing cos(k_1 x - omega_1 t) + cos(k_2 x - omega_2 t) gives 2 cos(dk x - d omega t) cos(k0 x - omega0 t), where dk = (k_1 - k_2) / 2 = 0.10 rad/m and d omega = (omega_1 - omega_2) / 2 = 0.20 rad/s. The beat envelope moves at d omega / dk = (omega_1 - omega_2) / (k_1 - k_2) = 0.40 / 0.20 = 2.00 m/s. By contrast, the fast carrier moves at omega0 / k0 = 6.30 / 3.00 = 2.10 m/s."
+      }
+    ]
+  },
+  {
+    "question": "Electromagnetic waves in a lossless plasma obey omega^2 = omega_p^2 + c^2 k^2, giving phase velocity v_p = c sqrt(1 + (omega_p / (c k))^2) > c and group velocity v_g = c^2 / v_p < c. You modulate a narrowband carrier in this plasma into a short pulse to send a message. At what speed does the message travel?",
+    "type": "multiple_choice",
+    "answers": [
+      {
+        "answer": "At the group velocity v_g = d omega / dk < c, because information rides on the modulation envelope rather than on an infinite unmodulated carrier.",
+        "correct": true,
+        "feedback": "Right. A monochromatic wave of constant amplitude has existed forever and carries no message. Encoding a message modulates the carrier into a packet whose envelope translates at v_g = d omega / dk = c^2 / v_p < c — as verified in the module's plasma simulation, where carrier crests race at 1.25 c while the envelope centroid stays at 0.80 c."
+      },
+      {
+        "answer": "At the phase velocity v_p = omega / k > c, because the pulse arrives as soon as its first crest arrives.",
+        "correct": false,
+        "feedback": "This is the misconception `packet-at-phase-velocity`. Individual carrier crests do move at v_p > c, but in a localized packet they die out at the leading edge of the envelope; no visible crest arrives ahead of the envelope. Energy and messages ride on the envelope at v_g < c, leaving relativity intact."
+      },
+      {
+        "answer": "At the geometric mean sqrt(v_p v_g) = c, because all electromagnetic pulses must travel at exactly c in any medium.",
+        "correct": false,
+        "feedback": "Only in vacuum (omega_p = 0) does v_p = v_g = c. In a plasma, v_p v_g = c^2 holds, which forces v_g strictly *below* c whenever v_p > c. A radio pulse through the ionosphere arrives measurably later than a vacuum flash, at speed v_g < c."
+      },
+      {
+        "answer": "At zero speed, because any medium with v_p > c cannot support a propagating pulse.",
+        "correct": false,
+        "feedback": "Waves with omega > omega_p propagate freely with real wavenumber k > 0 and non-zero group velocity v_g = c^2 k / omega. Propagation is cut off only for frequencies below omega_p, where k becomes imaginary."
+      }
+    ]
+  },
+  {
+    "question": "A narrowband wave packet travels across deep water (omega = sqrt(g |k|), where v_p = 2 v_g). If you watch one individual crest inside the packet, what does it do?",
+    "type": "multiple_choice",
+    "answers": [
+      {
+        "answer": "It appears small at the rear of the packet, marches forward through the centre at twice the packet's speed, and dies out at the front.",
+        "correct": true,
+        "feedback": "Right. Because v_p = 2 v_g > v_g, each crest overtakes the envelope at relative speed v_p - v_g = v_g. Entering the trailing edge where the envelope is small, it grows to full height as it crosses the envelope peak and shrinks away into flat water at the leading edge — exactly what the module's deep-water animation shows."
+      },
+      {
+        "answer": "It stays frozen at the same position inside the envelope, travelling together with the packet at v_g.",
+        "correct": false,
+        "feedback": "That happens only in a nondispersive medium (omega = v |k|), where v_p = v_g. On deep water, omega = sqrt(g |k|) curves downward, so the chord slope v_p is twice the tangent slope v_g and crests continuously overtake the envelope."
+      },
+      {
+        "answer": "It appears at the front of the packet, drifts backward through the centre, and dies out at the rear.",
+        "correct": false,
+        "feedback": "Backward-drifting crests occur when v_g > v_p (a curve bending *upward*, such as capillary ripples omega ~ k^(3/2) or free-particle quantum waves omega ~ k^2). Deep-water gravity waves bend downward, giving v_g = v_p / 2 < v_p."
+      },
+      {
+        "answer": "It outruns the packet and continues propagating alone far ahead of the envelope at speed v_p.",
+        "correct": false,
+        "feedback": "A crest has no independent existence outside the packet: its height is multiplied by the envelope F(x - v_g t), which vanishes ahead of the group. Outside the envelope, the spectral components interfere destructively and the crest disappears."
+      }
+    ]
+  },
+  {
+    "question": "From a noisy simulation of a deep-water packet, an experimenter extracts the windowed envelope centroid at three times: x_c(0.0 s) = -12.00 m, x_c(4.0 s) = -7.60 m, and x_c(8.0 s) = -3.20 m. What group velocity v_g (in m/s) does a linear fit to these centroids give?",
+    "type": "numeric",
+    "answers": [
+      {
+        "range": [
+          1.08,
+          1.12
+        ],
+        "correct": true,
+        "feedback": "The centroid advances by (-7.60) - (-12.00) = 4.40 m over the first 4.0 s and by (-3.20) - (-7.60) = 4.40 m over the next 4.0 s, giving a constant slope v_g = dx_c / dt = 8.80 m / 8.0 s = 1.10 m/s. Note that the centroid position directly tracks the envelope (group velocity), not the carrier crests (which on deep water move at 2 v_g = 2.20 m/s)."
+      }
+    ]
+  }
+]

@@ -1559,3 +1559,144 @@ def test_free_free_zero_mode_translates_rigidly_and_struck_string_matches_fdtd()
         np.zeros(4), x_grid, run.times[-1], length, STRING_SPEED, "fixed-fixed", b=b_strike
     )
     assert np.max(np.abs(run.y[-1] - modal)) / np.max(np.abs(modal)) < 5e-4
+
+
+def test_nondispersive_spectral_propagation_is_rigid_translation_matching_dalembert():
+    """Positive-k packet under omega = v|k| moves toward +x rigidly, matching d'Alembert to <1e-10.
+
+    This pins both the sign contract of `propagate_dispersive` (positive k -> +x) and the
+    exact nondispersive limit where phase velocity and group velocity coincide.
+    """
+    n = 2048
+    dx = 0.1
+    x = (np.arange(n) - n // 2) * dx
+    v = 3.5
+    k0 = 2.5
+    sigma = 4.0
+    x0 = -30.0
+    t = 12.0
+
+    psi0 = waves.gaussian_packet(x, k0, sigma, x0=x0)
+    psi_t = waves.propagate_dispersive(psi0, dx, lambda k: waves.omega_nondispersive(k, v), t)
+    expected = waves.gaussian_packet(x, k0, sigma, x0=x0 + v * t)
+
+    # Note: the complex packet is purely right-moving, so Re[psi_t] matches a pure right-moving
+    # d'Alembert profile y_R(x - v t) evaluated via dalembert_solution with matching velocity.
+    assert np.max(np.abs(psi_t - expected)) < 1e-10
+    assert abs(waves.envelope_centroid(x, psi_t) - (x0 + v * t)) < 1e-10
+    assert abs(waves.envelope_rms_width(x, psi_t) - sigma) < 1e-10
+
+    # Also verify a real cosine-modulated packet released from rest at x = 0 splits via d'Alembert
+    # (starting at x = 0 keeps both left- and right-moving halves >15 sigma from the FFT edges).
+    real_psi0 = np.real(waves.gaussian_packet(x, k0, sigma, x0=0.0))
+    real_evolved = np.real(
+        waves.propagate_dispersive(real_psi0, dx, lambda k: waves.omega_nondispersive(k, v), t)
+    )
+    dalembert = waves.dalembert_solution(
+        lambda s: np.real(waves.gaussian_packet(s, k0, sigma, x0=0.0)), v, x, t
+    )
+    assert np.max(np.abs(real_evolved - dalembert)) < 1e-10
+
+
+def test_dispersion_family_limits_water_lattice_plasma_and_material_sketch():
+    """Pin the analytic limits of all four dispersion families plus the plasma branch."""
+    # 1. Deep water: v_g = v_p / 2 identically at every k > 0.
+    ks = np.array([0.5, 1.5, 2.0, 5.0])
+    vp_w = waves.phase_velocity(waves.omega_deep_water, ks)
+    vg_w = waves.group_velocity(waves.omega_deep_water, ks)
+    assert np.allclose(vg_w, 0.5 * vp_w, rtol=1e-7)
+
+    # 2. Lattice: omega -> (omega_max * a / 2) k as k a -> 0, and v_g -> 0 at k = pi / a.
+    omega_max, a = 12.0, 0.4
+    v_long = 0.5 * omega_max * a
+    k_small = 1e-4 / a
+    assert np.isclose(
+        waves.phase_velocity(lambda k: waves.omega_lattice(k, omega_max, a), k_small),
+        v_long,
+        rtol=1e-7,
+    )
+    assert np.isclose(
+        waves.group_velocity(lambda k: waves.omega_lattice(k, omega_max, a), k_small),
+        v_long,
+        rtol=1e-7,
+    )
+    vg_edge = waves.group_velocity(
+        lambda k: waves.omega_lattice(k, omega_max, a), np.pi / a, dk=1e-5
+    )
+    assert abs(vg_edge) < 1e-8
+
+    # 3. Plasma: v_p > c, v_g < c, and v_p * v_g = c^2 identically.
+    c_test = 3.0
+    omega_p = 4.0
+    vp_p = waves.phase_velocity(lambda k: waves.omega_plasma(k, omega_p, c=c_test), ks)
+    vg_p = waves.group_velocity(lambda k: waves.omega_plasma(k, omega_p, c=c_test), ks)
+    assert np.all(vp_p > c_test)
+    assert np.all(vg_p < c_test)
+    assert np.allclose(vp_p * vg_p, c_test**2, rtol=1e-7)
+
+    # 4. Material sketch: long-wave speed c / sqrt(1 + omega_p^2 / omega0^2), high-k -> omega0.
+    omega0, wp_m, c_m = 10.0, 6.0, 2.0
+    n0 = np.sqrt(1.0 + (wp_m / omega0) ** 2)
+    vp_m_low = waves.phase_velocity(
+        lambda k: waves.omega_material_sketch(k, omega0, wp_m, c=c_m), 1e-4
+    )
+    assert np.isclose(vp_m_low, c_m / n0, rtol=1e-6)
+    assert np.isclose(
+        waves.omega_material_sketch(1e4, omega0, wp_m, c=c_m), omega0, rtol=1e-6
+    )
+
+
+def test_deep_water_and_plasma_packets_separate_crest_speed_from_centroid_speed():
+    """Falsifier for `packet-at-phase-velocity`: crests run at v_p while the envelope runs at v_g.
+
+    In deep water, the tracked crest runs at 2 v_g (v_g / v_p = 0.5). In the plasma family,
+    v_p exceeds c while the tracked envelope centroid still travels strictly below c at v_g.
+    """
+    n = 2048
+    dx = 200.0 / n
+    x = (np.arange(n) - n // 2) * dx
+    k0 = 2.0
+    sigma = 5.0
+    x0 = -20.0
+    psi0 = waves.gaussian_packet(x, k0, sigma, x0=x0)
+
+    # Check bandwidth-theorem saturation and real-field analytic-signal envelope recovery.
+    assert abs(waves.envelope_centroid(x, psi0) - x0) < 1e-12
+    assert abs(waves.envelope_rms_width(x, psi0) - sigma) < 1e-12
+    dx_rms, dk_rms = fourier.rms_widths(psi0, dx)
+    assert np.isclose(dx_rms, sigma, rtol=1e-10)
+    assert np.isclose(dx_rms * dk_rms, 0.5, rtol=1e-10)
+    real_env = waves.envelope(np.real(psi0), dx)
+    assert np.max(np.abs(real_env - np.abs(psi0))) < 1e-10
+
+    # Deep water: track centroid and one carrier crest.
+    times = np.linspace(0.0, 12.0, 121)
+    history_w = waves.propagate_dispersive(psi0, dx, waves.omega_deep_water, times)
+    xc_w, _ = waves.track_envelope(psi0, dx, waves.omega_deep_water, times, x=x)
+    crest_w = waves.track_crest(x, history_w, x_start=x0 - 2.0 * (2.0 * np.pi / k0), max_step=1.0)
+
+    vg_meas_w = float(np.polyfit(times, xc_w, 1)[0])
+    vp_meas_w = float(np.polyfit(times, crest_w, 1)[0])
+    vg_true_w = waves.group_velocity(waves.omega_deep_water, k0)
+    vp_true_w = waves.phase_velocity(waves.omega_deep_water, k0)
+    # Note: a visual crest of Re[psi] = E(x) cos(phi) is pulled slightly toward the envelope
+    # centre by E'(x), reducing its speed by ~1/(4 (k0 sigma)^2) (~0.25% at k0 sigma = 10).
+    assert np.isclose(vg_meas_w, vg_true_w, rtol=2e-3)
+    assert np.isclose(vp_meas_w, vp_true_w, rtol=5e-3)
+    assert np.isclose(vg_meas_w / vp_meas_w, 0.5, rtol=5e-3)
+
+    # Plasma branch (scaled units with c = 2.0 m/s, omega_p = 3.0 rad/s): v_p > c, v_g < c.
+    c_val, omega_p = 2.0, 3.0
+    omega_pl = lambda k: waves.omega_plasma(k, omega_p, c=c_val)  # noqa: E731
+    times_p = np.linspace(0.0, 10.0, 101)
+    history_p = waves.propagate_dispersive(psi0, dx, omega_pl, times_p)
+    xc_p = waves.envelope_centroid(x, history_p)
+    crest_p = waves.track_crest(x, history_p, x_start=x0 - 2.0 * (2.0 * np.pi / k0), max_step=1.0)
+
+    vg_meas_p = float(np.polyfit(times_p, xc_p, 1)[0])
+    vp_meas_p = float(np.polyfit(times_p, crest_p, 1)[0])
+    assert vp_meas_p > c_val
+    assert vg_meas_p < c_val
+    assert np.isclose(vg_meas_p, waves.group_velocity(omega_pl, k0), rtol=2e-3)
+    assert np.isclose(vp_meas_p, waves.phase_velocity(omega_pl, k0), rtol=5e-3)
+    assert np.isclose(vp_meas_p * vg_meas_p, c_val**2, rtol=6e-3)

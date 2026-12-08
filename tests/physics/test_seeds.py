@@ -544,3 +544,44 @@ def test_wave_speed_fitted_from_noisy_standing_mode_frequencies_is_unbiased():
     other = seed_study(measure_speed, n_seeds=64, base_seed=99)
     combined = float(np.hypot(study.standard_error, other.standard_error))
     assert abs(study.mean - other.mean) < 3.0 * combined
+
+
+def test_group_velocity_fitted_from_noisy_deep_water_packet_is_unbiased_and_scales_as_root_m():
+    """Lab 12 measurement pipeline: centroid-fit v_g agrees with group_velocity, error ~ 1/sqrt(M).
+
+    Noise is added to the real wave elevation Re[psi(x, t)] at each snapshot, the envelope is
+    extracted via the analytic signal (`waves.envelope`), and the centroid is measured inside a
+    window centred on the peak (`half_window=4*sigma`) so uniform background noise does not pull
+    the centroid toward the centre of the grid.
+    """
+    n = 1024
+    dx = 200.0 / n
+    x = (np.arange(n) - n // 2) * dx
+    k0 = 2.0
+    sigma = 5.0
+    x0 = -20.0
+    times = np.linspace(0.0, 12.0, 25)
+    psi0 = waves.gaussian_packet(x, k0, sigma, x0=x0)
+    clean_real = np.real(waves.propagate_dispersive(psi0, dx, waves.omega_deep_water, times))
+    true_vg = waves.group_velocity(waves.omega_deep_water, k0)
+    noise_level = 0.03
+    half_window = 4.0 * sigma
+
+    def measure_vg(rng: np.random.Generator) -> float:
+        noisy = measurement.add_noise(clean_real, noise_level, rng)
+        env = waves.envelope(noisy, dx)
+        centroids = waves.envelope_centroid(x, env, half_window=half_window)
+        return float(np.polyfit(times, centroids, 1)[0])
+
+    family_a = seed_study(measure_vg, n_seeds=32, base_seed=12)
+    family_b = seed_study(measure_vg, n_seeds=32, base_seed=1200)
+    assert family_a.agrees_with(true_vg, n_sigma=3.0)
+    assert family_a.relative_spread < 0.02
+    combined = float(np.hypot(family_a.standard_error, family_b.standard_error))
+    assert abs(family_a.mean - family_b.mean) < 3.0 * combined
+
+    # Standard error of the mean across M realisations shrinks as M^(-1/2).
+    counts = [4, 8, 16, 32]
+    sems = [seed_study(measure_vg, n_seeds=m, base_seed=500 + m).standard_error for m in counts]
+    exponent = scaling_exponent(counts, sems)
+    assert abs(exponent - (-0.5)) < 0.25, f"expected -0.5, measured {exponent:.3f}"

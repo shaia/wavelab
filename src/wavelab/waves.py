@@ -44,6 +44,8 @@ from typing import overload
 
 import numpy as np
 
+from . import constants, coupled, fourier
+
 # How far past 1 a Courant number may sit before it counts as a violation. `cfl_max_dt` returns
 # dx / v, and v dt / dx computed back from that lands on 1 +/- a few 1e-16 rather than on 1, so
 # an exact comparison would reject the very step the bound recommends. The genuine instability
@@ -842,3 +844,458 @@ def pluck_coefficients(
     xp = float(pluck_point)
     prefactor = np.sqrt(2.0) * float(height) * (length_f**2.5) / (np.pi**2 * xp * (length_f - xp))
     return prefactor * np.sin(n * np.pi * xp / length_f) / (n**2)
+
+
+# ---------------------------------------------------------------------------
+# Part IV: wave packets, dispersion relations, and spectral propagation
+# ---------------------------------------------------------------------------
+
+
+def gaussian_packet(x: np.ndarray, k0: float, sigma: float, x0: float = 0.0) -> np.ndarray:
+    """Complex Gaussian wave packet centred at `x0` with carrier `k0` and intensity width `sigma`.
+
+        psi(x) = exp(-(x - x0)^2 / (4 sigma^2)) * exp(i k0 (x - x0)).
+
+    The factor of 4 in the exponent is chosen so that the intensity |psi(x)|^2 =
+    exp(-(x - x0)^2 / (2 sigma^2)) has RMS width `sigma` (`envelope_rms_width`) and its
+    spatial spectrum |A(k)|^2 has RMS width 1 / (2 sigma), saturating the bandwidth theorem
+    sigma_x * sigma_k = 1/2. Putting (x - x0) in the carrier phase places a carrier crest
+    squarely at the packet centre x = x0 at t = 0.
+
+    Because the carrier is the positive-k complex exponential e^{+i k0 x}, propagating this
+    packet under `propagate_dispersive` with an increasing dispersion relation sends it
+    purely toward +x — matching `constants.SIGN_CONVENTION`.
+    """
+    if sigma <= 0:
+        raise ValueError("sigma must be positive")
+    positions = np.asarray(x, dtype=float)
+    shift = positions - float(x0)
+    env = np.exp(-(shift**2) / (4.0 * float(sigma) ** 2))
+    return env * np.exp(1j * float(k0) * shift)
+
+
+@overload
+def omega_nondispersive(k: float, v: float) -> float: ...
+@overload
+def omega_nondispersive(k: np.ndarray, v: float) -> np.ndarray: ...
+def omega_nondispersive(k: float | np.ndarray, v: float) -> float | np.ndarray:
+    """Nondispersive dispersion relation omega(k) = v |k| [rad/s].
+
+    The unique family for which v_p = omega/k and v_g = d omega/dk are equal and independent
+    of k: every spectral component travels at the same speed v, so a packet translates
+    rigidly without changing shape.
+    """
+    if v <= 0:
+        raise ValueError("v must be positive")
+    wavenumber = np.asarray(k, dtype=float)
+    result = float(v) * np.abs(wavenumber)
+    return float(result) if result.ndim == 0 else result
+
+
+@overload
+def omega_lattice(k: float, omega_max: float, a: float) -> float: ...
+@overload
+def omega_lattice(k: np.ndarray, omega_max: float, a: float) -> np.ndarray: ...
+def omega_lattice(k: float | np.ndarray, omega_max: float, a: float) -> float | np.ndarray:
+    """1-D monatomic lattice dispersion omega(k) = omega_max |sin(k a / 2)| [rad/s].
+
+    Thin wrapper around `coupled.chain_dispersion` (part II, module 07): long waves
+    (k a << 1) travel nondispersively at v = omega_max a / 2, while approaching the
+    Brillouin zone edge k = pi / a flattens the curve so v_g -> 0 — the wave stalls into a
+    standing mode (module 11).
+    """
+    if omega_max <= 0:
+        raise ValueError("omega_max must be positive")
+    if a <= 0:
+        raise ValueError("a must be positive")
+    wavenumber = np.asarray(k, dtype=float)
+    result = coupled.chain_dispersion(
+        wavenumber, spacing=float(a), mass=1.0, stiffness=(0.5 * float(omega_max)) ** 2
+    )
+    return float(result) if wavenumber.ndim == 0 else result
+
+
+@overload
+def omega_deep_water(k: float, g: float = 9.81) -> float: ...
+@overload
+def omega_deep_water(k: np.ndarray, g: float = 9.81) -> np.ndarray: ...
+def omega_deep_water(k: float | np.ndarray, g: float = 9.81) -> float | np.ndarray:
+    """Deep-water gravity-wave dispersion omega(k) = sqrt(g |k|) [rad/s].
+
+    Because omega scales as |k|^(1/2), the group velocity v_g = (1/2) sqrt(g / |k|) is
+    identically half the phase velocity v_p = sqrt(g / |k|) at every wavenumber: individual
+    crests march through a pond ring at twice the ring's speed, born at the trailing edge
+    and dying at the leading edge.
+    """
+    if g <= 0:
+        raise ValueError("g must be positive")
+    wavenumber = np.asarray(k, dtype=float)
+    result = np.sqrt(float(g) * np.abs(wavenumber))
+    return float(result) if result.ndim == 0 else result
+
+
+@overload
+def omega_plasma(
+    k: float, omega_p: float, c: float = constants.C_LIGHT
+) -> float: ...
+@overload
+def omega_plasma(
+    k: np.ndarray, omega_p: float, c: float = constants.C_LIGHT
+) -> np.ndarray: ...
+def omega_plasma(
+    k: float | np.ndarray, omega_p: float, c: float = constants.C_LIGHT
+) -> float | np.ndarray:
+    """Plasma / hollow-waveguide dispersion omega(k) = sqrt(omega_p^2 + c^2 k^2) [rad/s].
+
+    Above the cutoff frequency omega_p (which returns as the waveguide cutoff omega_c in
+    module 46), the phase velocity v_p = c sqrt(1 + (omega_p / (c k))^2) exceeds c at every
+    wavenumber while the group velocity v_g = c^2 k / omega stays strictly below c, with
+    v_p * v_g = c^2 identically.
+    """
+    if omega_p < 0:
+        raise ValueError("omega_p must be non-negative")
+    if c <= 0:
+        raise ValueError("c must be positive")
+    wavenumber = np.asarray(k, dtype=float)
+    result = np.sqrt(float(omega_p) ** 2 + (float(c) * wavenumber) ** 2)
+    return float(result) if result.ndim == 0 else result
+
+
+@overload
+def omega_material_sketch(
+    k: float, omega0: float, omega_p: float, c: float = constants.C_LIGHT
+) -> float: ...
+@overload
+def omega_material_sketch(
+    k: np.ndarray, omega0: float, omega_p: float, c: float = constants.C_LIGHT
+) -> np.ndarray: ...
+def omega_material_sketch(
+    k: float | np.ndarray, omega0: float, omega_p: float, c: float = constants.C_LIGHT
+) -> float | np.ndarray:
+    """Lossless Lorentz-oscillator lower branch omega(k) [rad/s] — trailer for module 16.
+
+    Solves c^2 k^2 = omega^2 (1 + omega_p^2 / (omega0^2 - omega^2)) for the dielectric
+    branch 0 <= omega < omega0:
+
+        omega^2(k) = 2 c^2 k^2 omega0^2 / (B + sqrt(B^2 - 4 c^2 k^2 omega0^2)),
+
+    where B = omega0^2 + omega_p^2 + c^2 k^2. Long waves travel at c / sqrt(1 + omega_p^2 /
+    omega0^2) (the static refractive index); as k grows the branch bends below the light
+    line and flattens toward the atomic resonance omega0. Absorption and the upper branch
+    wait for module 16.
+    """
+    if omega0 <= 0:
+        raise ValueError("omega0 must be positive")
+    if omega_p < 0:
+        raise ValueError("omega_p must be non-negative")
+    if c <= 0:
+        raise ValueError("c must be positive")
+    wavenumber = np.asarray(k, dtype=float)
+    ck2 = (float(c) * wavenumber) ** 2
+    w02 = float(omega0) ** 2
+    wp2 = float(omega_p) ** 2
+    b = w02 + wp2 + ck2
+    disc = np.sqrt(np.maximum(0.0, (w02 + wp2 - ck2) ** 2 + 4.0 * ck2 * wp2))
+    omega_sq = (2.0 * ck2 * w02) / (b + disc)
+    result = np.sqrt(omega_sq)
+    return float(result) if wavenumber.ndim == 0 else result
+
+
+@overload
+def phase_velocity(
+    omega_of_k: Callable[[np.ndarray], np.ndarray], k: float
+) -> float: ...
+@overload
+def phase_velocity(
+    omega_of_k: Callable[[np.ndarray], np.ndarray], k: np.ndarray
+) -> np.ndarray: ...
+def phase_velocity(
+    omega_of_k: Callable[[np.ndarray], np.ndarray], k: float | np.ndarray
+) -> float | np.ndarray:
+    """Phase velocity v_p(k) = omega(k) / k [m/s] — the speed of a single carrier crest.
+
+    Geometrically the slope of the chord from the origin to (k, omega(k)). Undefined at
+    k = 0 (where the ratio 0/0 depends on the limit).
+    """
+    wavenumber = np.asarray(k, dtype=float)
+    if np.any(wavenumber == 0.0):
+        raise ValueError("k must be non-zero — phase velocity omega(k)/k is undefined at k = 0")
+    omega = np.asarray(omega_of_k(wavenumber), dtype=float)
+    result = omega / wavenumber
+    return float(result) if wavenumber.ndim == 0 else result
+
+
+@overload
+def group_velocity(
+    omega_of_k: Callable[[np.ndarray], np.ndarray], k: float, dk: float = 1e-4
+) -> float: ...
+@overload
+def group_velocity(
+    omega_of_k: Callable[[np.ndarray], np.ndarray], k: np.ndarray, dk: float = 1e-4
+) -> np.ndarray: ...
+def group_velocity(
+    omega_of_k: Callable[[np.ndarray], np.ndarray],
+    k: float | np.ndarray,
+    dk: float = 1e-4,
+) -> float | np.ndarray:
+    """Group velocity v_g(k) = d omega / dk [m/s] by second-order central differencing.
+
+    Geometrically the slope of the tangent to omega(k) at k — the speed at which the
+    envelope of a narrowband packet centred on k translates. Error scales as O(dk^2).
+    """
+    if dk <= 0:
+        raise ValueError("dk must be positive")
+    wavenumber = np.asarray(k, dtype=float)
+    step = float(dk)
+    upper = np.asarray(omega_of_k(wavenumber + step), dtype=float)
+    lower = np.asarray(omega_of_k(wavenumber - step), dtype=float)
+    result = (upper - lower) / (2.0 * step)
+    return float(result) if wavenumber.ndim == 0 else result
+
+
+def propagate_dispersive(
+    psi0: np.ndarray,
+    dx: float,
+    omega_of_k: Callable[[np.ndarray], np.ndarray],
+    t: float | np.ndarray,
+) -> np.ndarray:
+    """Evolve a 1-D wave field under an arbitrary real dispersion relation omega(k).
+
+        psi(x, t) = F^{-1}[ A(k) * exp(-i omega(k) t) ],    A(k) = F[psi0(x)].
+
+    Each spatial Fourier component advances its phase independently at its own frequency
+    omega(k), with the course's `e^{i(kx - omega t)}` sign convention: because
+    `fourier.spectrum` puts a plane wave e^{+i k0 x} at bin +k0 and `fourier.inverse_spectrum`
+    reconstructs with e^{+i k x}, multiplying by e^{-i omega(k) t} moves positive-k packets
+    toward +x. `omega_of_k` is evaluated on the signed k grid returned by `fourier.spectrum`
+    and must be even for real physical media; no symmetrising is done here.
+
+    Exact for the periodic discretised domain: both the L^2 norm integral |psi|^2 dx and
+    every spectral magnitude |A(k)| are conserved to machine precision. `t` may be a scalar
+    (returning shape `(len(psi0),)`) or a 1-D array (returning shape `(len(t), len(psi0))`).
+    """
+    initial = np.asarray(psi0)
+    if initial.ndim != 1 or initial.size < 2:
+        raise ValueError("psi0 must be a one-dimensional grid of at least two points")
+    if dx <= 0:
+        raise ValueError("dx must be positive")
+
+    wavenumbers, spec = fourier.spectrum(initial, float(dx))
+    omegas = np.asarray(omega_of_k(wavenumbers), dtype=float)
+    if omegas.shape != wavenumbers.shape:
+        raise ValueError("omega_of_k(k) must return an array of the same shape as k")
+
+    if np.ndim(t) == 0:
+        evolved = spec * np.exp(-1j * omegas * float(t))
+        return fourier.inverse_spectrum(evolved, float(dx))
+
+    times = np.asarray(t, dtype=float)
+    if times.ndim != 1:
+        raise ValueError("t must be a scalar or a one-dimensional array")
+    phases = np.exp(-1j * np.outer(times, omegas))
+    evolved = spec[np.newaxis, :] * phases
+    # Apply the same fftshift / ifft / ifftshift kernel as fourier.inverse_spectrum along axis=-1.
+    shifted = np.fft.ifftshift(evolved, axes=-1)
+    return np.fft.fftshift(np.fft.ifft(shifted, axis=-1), axes=-1) / float(dx)
+
+
+def envelope(psi: np.ndarray, dx: float = 1.0) -> np.ndarray:
+    """Instantaneous envelope of a wave packet: |psi| if complex, |analytic signal| if real.
+
+    For a complex field produced by `gaussian_packet` or `propagate_dispersive`, the carrier
+    is already one-sided and the envelope is simply `np.abs(psi)`. For a real waveform
+    y(x) = E(x) cos(k0 x + phi), doubling the positive-k half of `fourier.spectrum` and
+    zeroing k < 0 rebuilds the analytic signal (module 04's thread), whose modulus recovers
+    E(x) without carrier ripple. Accepts a 1-D snapshot or a 2-D `(n_times, n_x)` history.
+    """
+    if dx <= 0:
+        raise ValueError("dx must be positive")
+    field = np.asarray(psi)
+    if field.ndim not in (1, 2) or field.shape[-1] < 2:
+        raise ValueError("psi must be a 1-D or 2-D array with at least two spatial points")
+    if np.iscomplexobj(field):
+        return np.abs(field)
+
+    n = field.shape[-1]
+    k = np.fft.fftshift(np.fft.fftfreq(n, d=float(dx))) * 2.0 * np.pi
+    weights = np.zeros(n, dtype=float)
+    weights[k > 0.0] = 2.0
+    weights[k == 0.0] = 1.0
+    if n % 2 == 0:
+        # The Nyquist bin sits at index 0 after fftshift (k = -pi/dx) and is its own conjugate.
+        weights[0] = 1.0
+
+    spec = np.fft.fftshift(np.fft.fft(np.fft.ifftshift(field, axes=-1), axis=-1), axes=-1)
+    analytic = np.fft.fftshift(
+        np.fft.ifft(np.fft.ifftshift(spec * weights, axes=-1), axis=-1), axes=-1
+    )
+    return np.abs(analytic)
+
+
+def _envelope_moments(
+    x: np.ndarray, psi: np.ndarray, half_window: float | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Intensity-weighted centroid and RMS width of |psi|^2 for 1-D or 2-D `psi`."""
+    positions = np.asarray(x, dtype=float)
+    field = np.asarray(psi)
+    if positions.ndim != 1 or positions.size < 2:
+        raise ValueError("x must be a one-dimensional array of at least two points")
+    if field.ndim not in (1, 2) or field.shape[-1] != positions.size:
+        raise ValueError("psi must be 1-D or 2-D with its last axis matching len(x)")
+    if half_window is not None and half_window <= 0:
+        raise ValueError("half_window must be positive")
+
+    rows = np.atleast_2d(field)
+    intensity = np.abs(rows) ** 2
+    centroids = np.empty(rows.shape[0], dtype=float)
+    widths = np.empty(rows.shape[0], dtype=float)
+    for row_idx in range(rows.shape[0]):
+        weight = intensity[row_idx]
+        if half_window is not None:
+            peak_x = positions[int(np.argmax(weight))]
+            mask = np.abs(positions - peak_x) <= float(half_window)
+            pos_slice = positions[mask]
+            w_slice = weight[mask]
+        else:
+            pos_slice = positions
+            w_slice = weight
+        total = float(np.sum(w_slice))
+        if total <= 0.0:
+            raise ValueError("packet carries zero intensity — centroid and width are undefined")
+        centre = float(np.sum(pos_slice * w_slice) / total)
+        variance = float(np.sum(((pos_slice - centre) ** 2) * w_slice) / total)
+        centroids[row_idx] = centre
+        widths[row_idx] = float(np.sqrt(max(0.0, variance)))
+    return centroids, widths
+
+
+def envelope_centroid(
+    x: np.ndarray, psi: np.ndarray, half_window: float | None = None
+) -> float | np.ndarray:
+    """Intensity-weighted mean position x_c = sum(x |psi|^2) / sum(|psi|^2) [m].
+
+    When `half_window` is provided, restricts the average to |x - x_peak| <= half_window so
+    uniform background noise across a wide domain does not pull the measured centroid toward
+    the centre of the grid (the same guard `measurement.pulse_arrival_time` uses in time).
+    Returns a float for a 1-D snapshot or a 1-D array for a `(n_times, n_x)` history.
+    """
+    centroids, _ = _envelope_moments(x, psi, half_window=half_window)
+    return float(centroids[0]) if np.ndim(psi) == 1 else centroids
+
+
+def envelope_rms_width(
+    x: np.ndarray, psi: np.ndarray, half_window: float | None = None
+) -> float | np.ndarray:
+    """RMS spatial width sigma = sqrt(<(x - x_c)^2>) of the intensity |psi|^2 [m].
+
+    For `gaussian_packet(x, k0, sigma)` this returns `sigma` identically, and under quadratic
+    dispersion it follows sigma(t) = sigma0 sqrt(1 + (t / tau)^2) with tau from
+    `spreading_time`. Returns a float for a 1-D snapshot or a 1-D array for a history.
+    """
+    _, widths = _envelope_moments(x, psi, half_window=half_window)
+    return float(widths[0]) if np.ndim(psi) == 1 else widths
+
+
+def track_envelope(
+    psi0: np.ndarray,
+    dx: float,
+    omega_of_k: Callable[[np.ndarray], np.ndarray],
+    times: np.ndarray,
+    x: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Propagate `psi0` across `times` and return `(centroids, rms_widths)` [m, m].
+
+    When `x` is omitted, uses the centred spatial grid `(arange(N) - N // 2) * dx` matching
+    `fourier.rms_widths`.
+    """
+    initial = np.asarray(psi0)
+    if initial.ndim != 1 or initial.size < 2:
+        raise ValueError("psi0 must be a one-dimensional array of at least two points")
+    time_arr = np.atleast_1d(np.asarray(times, dtype=float))
+    if time_arr.ndim != 1:
+        raise ValueError("times must be a one-dimensional array")
+    positions = (
+        (np.arange(initial.size, dtype=float) - initial.size // 2) * float(dx)
+        if x is None
+        else np.asarray(x, dtype=float)
+    )
+    history = propagate_dispersive(initial, float(dx), omega_of_k, time_arr)
+    centroids, widths = _envelope_moments(positions, history)
+    return centroids, widths
+
+
+def track_crest(
+    x: np.ndarray,
+    psi_history: np.ndarray,
+    x_start: float,
+    max_step: float | None = None,
+) -> np.ndarray:
+    """Follow one individual carrier crest of Re[psi(x, t)] from frame to frame [m].
+
+    At frame 0, locates the local maximum of Re[psi] nearest to `x_start` and refines its
+    position with a three-point parabolic vertex fit. At each subsequent frame, tracks the
+    nearest local maximum to the previous crest position (within `max_step`, if given).
+    Because the routine inspects only the real waveform and never consults omega(k), its
+    fitted slope dx_crest / dt is an independent measurement of the phase velocity v_p.
+    """
+    positions = np.asarray(x, dtype=float)
+    history = np.asarray(psi_history)
+    if positions.ndim != 1 or positions.size < 3:
+        raise ValueError("x must be a one-dimensional grid of at least three points")
+    if history.ndim != 2 or history.shape[1] != positions.size:
+        raise ValueError("psi_history must have shape (n_times, len(x))")
+    if max_step is not None and max_step <= 0:
+        raise ValueError("max_step must be positive")
+
+    dx = float(positions[1] - positions[0])
+    real_history = np.real(history)
+    crests = np.full(history.shape[0], np.nan, dtype=float)
+    target = float(x_start)
+
+    for frame_idx in range(history.shape[0]):
+        row = real_history[frame_idx]
+        peaks = np.nonzero((row[1:-1] > row[:-2]) & (row[1:-1] >= row[2:]))[0] + 1
+        if peaks.size == 0:
+            break
+        peak_x = positions[peaks]
+        distances = np.abs(peak_x - target)
+        best = int(np.argmin(distances))
+        if max_step is not None and frame_idx > 0 and distances[best] > float(max_step):
+            break
+        idx = int(peaks[best])
+        before, top, after = row[idx - 1], row[idx], row[idx + 1]
+        denom = before - 2.0 * top + after
+        offset = 0.5 * (before - after) / denom * dx if denom != 0.0 else 0.0
+        refined = float(positions[idx] + offset)
+        crests[frame_idx] = refined
+        target = refined
+
+    return crests
+
+
+def spreading_time(
+    sigma0: float,
+    omega_of_k: Callable[[np.ndarray], np.ndarray],
+    k0: float,
+    dk: float = 1e-4,
+) -> float:
+    """Characteristic dispersive spreading time tau = 2 sigma0^2 / |omega''(k0)| [s].
+
+    Under the quadratic approximation omega(k) ~ omega0 + v_g (k - k0) + (1/2) omega''(k0)
+    (k - k0)^2, a Gaussian packet of initial RMS intensity width `sigma0` broadens as
+    sigma(t) = sigma0 sqrt(1 + (t / tau)^2). Returns `inf` for a nondispersive medium
+    (omega''(k0) == 0).
+    """
+    if sigma0 <= 0:
+        raise ValueError("sigma0 must be positive")
+    if dk <= 0:
+        raise ValueError("dk must be positive")
+    k_val = float(k0)
+    step = float(dk)
+    w_plus = float(np.asarray(omega_of_k(np.array(k_val + step)), dtype=float))
+    w_mid = float(np.asarray(omega_of_k(np.array(k_val)), dtype=float))
+    w_minus = float(np.asarray(omega_of_k(np.array(k_val - step)), dtype=float))
+    curvature = abs((w_plus - 2.0 * w_mid + w_minus) / (step**2))
+    if curvature == 0.0:
+        return float("inf")
+    return float(2.0 * float(sigma0) ** 2 / curvature)

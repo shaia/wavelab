@@ -1,6 +1,6 @@
 # Part 4 — Standing Waves, Fourier Modes, and Dispersion — Implementation Plan
 
-> **Master plan:** §11 (Part IV). **Modules:** `11-standing-waves`, `12-wave-packets`, `13-dispersion`. **Status:** in progress — `11-standing-waves` built.
+> **Master plan:** §11 (Part IV). **Modules:** `11-standing-waves`, `12-wave-packets`, `13-dispersion`. **Status:** in progress — `11-standing-waves` and `12-wave-packets` built.
 > Canonical numbering, invariants, and conflict log: [README.md](README.md).
 
 ## 1. Part overview and narrative arc
@@ -62,7 +62,7 @@ measurements in the labs.
 | Module id | Content path | Title | Master-plan notebooks | Textbook companion | Status |
 |---|---|---|---|---|---|
 | `11-standing-waves` | `content/en/fourier-waves/11-standing-waves.md` | Standing waves: boundaries quantize | 4.1 + 4.2 | French, vibrating string & normal modes; Georgi, boundary conditions & Fourier on a string | **built** |
-| `12-wave-packets` | `content/en/fourier-waves/12-wave-packets.md` | Wave packets: phase and group velocity | 4.3 | Georgi, group velocity; MIT 8.03 dispersion lectures | planned |
+| `12-wave-packets` | `content/en/fourier-waves/12-wave-packets.md` | Wave packets: phase and group velocity | 4.3 | Georgi, group velocity; MIT 8.03 dispersion lectures | **built** |
 | `13-dispersion` | `content/en/fourier-waves/13-dispersion.md` | Dispersion: how media sort waves | 4.4 | Georgi, dispersion; Hecht, dispersion in matter (preview only) | planned |
 
 ## 4. Shared infrastructure for this part
@@ -284,7 +284,7 @@ kinematics (12), dispersion (13).
   halves above with `simulate_string`'s $u_K$ and $u_P$ densities below so the `flat-string-no-energy`
   falsifier is visible right on the page.
 
-### 5.2 `12-wave-packets` — Wave packets: phase and group velocity
+### 5.2 `12-wave-packets` — Wave packets: phase and group velocity (as built)
 
 - **Identity and scope:** master-plan notebook 4.3. Kinematics of narrowband packets in a given
   $\omega(k)$; the systematic $\omega(k)$ study and spreading are 13's. Superluminal $v_p$ appears
@@ -396,6 +396,50 @@ kinematics (12), dispersion (13).
 - **Open questions for the author:** does the plasma family enter core (as the admonition's
   vehicle) or stay in advanced; how much stationary-phase language in core prose (recommendation:
   none — pictures only, mathematics in the challenge).
+- **Open questions, as resolved when built.** Both choices follow `OBJ-12-5` and the plan's
+  recommendation. The plasma / hollow-waveguide dispersion $\omega^2 = \omega_p^2 + c^2 k^2$
+  enters core prose directly (paired with the `open-question` admonition on Sommerfeld–Brillouin
+  fronts and precursors, and checked quantitatively in `verify` and Lab Part 5), because
+  `OBJ-12-5` and `packet-at-phase-velocity` require a concrete $v_p > c$, $v_g < c$ model in core;
+  `advanced` then unpacks the cutoff $\omega < \omega_p$ (seeding modules 19 and 46) alongside the
+  free-particle Schrödinger packet $\omega = \hbar k^2/(2m)$ ($v_g = 2 v_p$, the mirror image of
+  deep water). Stationary-phase asymptotics stay out of core prose (geometric alignment picture
+  only) and live in Problem 6 of the problem set.
+- **As-built deviations from this section.** Five, each pinned by tests or forced by invariants.
+
+  (1) **`omega_plasma` and `track_crest` were added to `waves.py` beyond §4's list.** Invariant 3
+  forbids the laboratory, renderer, and tests from duplicating physics or crest-tracking code, so
+  `waves.omega_plasma(k, omega_p, c=C_LIGHT)` and `waves.track_crest(x, psi_history, x_start,
+  max_step=None)` were added alongside §4's functions (which were also all landed now, including
+  `omega_material_sketch` and `spreading_time`, ready for module 13).
+
+  (2) **Sign contract in `propagate_dispersive` needed no artificial $k \to -k$ flip.** Because
+  `fourier.spectrum` evaluates $\int \psi(x) e^{-\ii k x}\,\mathrm{d}x$, a positive-$k$ spatial
+  carrier $e^{+\ii k_0 x}$ already lands at bin $+k_0$, and multiplying by $e^{-\ii\omega(k)t}$
+  before `fourier.inverse_spectrum` ($\frac{1}{2\pi}\int \cdots e^{+\ii k x}\,\mathrm{d}k$)
+  moves positive-$k$ packets toward $+x$ directly (pinned to $< 10^{-10}$ against d'Alembert in
+  `tests/physics/test_limits.py`).
+
+  (3) **`envelope_centroid` and `envelope_rms_width` gained an optional `half_window` guard.**
+  Adding Gaussian noise $\eta(x)$ to the real waveform across a wide empty domain creates a
+  positive squared noise floor $\mathbb{E}[\eta^2] = \sigma_n^2$ everywhere, pulling an unwindowed
+  global centroid systematically toward $x = 0$. Restricting the average to $|x - x_{\text{peak}}|
+  \le \text{half\_window}$ (the spatial analogue of `measurement.pulse_arrival_time`) eliminates
+  the bias; Lab Part 4 displays both the unbiased windowed fit and the biased global fit side by
+  side.
+
+  (4) **Real-crest envelope-slope shift documented honestly.** On a finite-bandwidth packet
+  ($k_0\sigma_0 = 10$), the local maximum of $\Real[\psi] = E(x)\cos\phi$ is pulled slightly
+  toward the envelope peak by $E'(x)$, trimming its measured speed by $\approx 1/(4 k_0^2\sigma_0^2)
+  = 0.25\%$ ($2.2093$ vs. $2.2147\text{ m/s}$). Both `verify` and `tests/physics/test_limits.py`
+  report and explain this finite-bandwidth physics rather than hiding it behind a cheated phase
+  readout.
+
+  (5) **Glossary and media.** Only `carrier` (גל נושא) was newly deposited in `glossary/terms.yml`,
+  because `wave-packet`, `envelope`, `phase-velocity`, and `group-velocity` were already present
+  and are cited. Both animations (`packet-deep-water` and `packet-nondispersive`) use a shared
+  two-panel layout pairing the live waveform/envelope/dots above with a shared-$x$ space–time
+  worldline panel below (crossing 2:1 trajectories vs. strictly parallel trajectories).
 
 ### 5.3 `13-dispersion` — Dispersion: how media sort waves
 

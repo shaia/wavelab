@@ -828,3 +828,34 @@ def test_a_standing_wave_at_the_flat_instant_holds_all_its_energy_as_kinetic():
     peak_flux = float(np.max(np.abs(flux)))
     assert peak_flux > 0.0
     assert float(np.max(np.abs(flux.mean(axis=0)))) / peak_flux < 1e-4
+
+
+def test_spectral_propagation_conserves_norm_and_magnitude_spectrum():
+    """Dispersion rearranges spectral phases without losing a drop of norm or spectral power.
+
+    For any real dispersion relation omega(k), multiplying A(k) by the unimodular factor
+    e^{-i omega(k) t} leaves |A(k)| identical to machine precision and — by Parseval's
+    theorem — conserves the spatial norm integral |psi(x, t)|^2 dx across every time step.
+    """
+    n = 1024
+    dx = 0.2
+    x = (np.arange(n) - n // 2) * dx
+    psi0 = waves.gaussian_packet(x, k0=2.0, sigma=4.0, x0=-25.0)
+    _, spec0 = fourier.spectrum(psi0, dx)
+    norm0 = float(np.sum(np.abs(psi0) ** 2) * dx)
+
+    relations = [
+        lambda k: waves.omega_nondispersive(k, v=3.0),
+        lambda k: waves.omega_deep_water(k, g=9.81),
+        lambda k: waves.omega_lattice(k, omega_max=10.0, a=0.5),
+        lambda k: waves.omega_plasma(k, omega_p=4.0, c=3.0),
+        lambda k: waves.omega_material_sketch(k, omega0=12.0, omega_p=5.0, c=3.0),
+    ]
+    times = np.array([0.0, 2.5, 6.0, 11.0])
+    for omega_of_k in relations:
+        history = waves.propagate_dispersive(psi0, dx, omega_of_k, times)
+        norms = np.sum(np.abs(history) ** 2, axis=1) * dx
+        assert np.allclose(norms, norm0, rtol=1e-13, atol=0.0)
+        for row in history:
+            _, spec_t = fourier.spectrum(row, dx)
+            assert np.allclose(np.abs(spec_t), np.abs(spec0), rtol=1e-13, atol=1e-13)

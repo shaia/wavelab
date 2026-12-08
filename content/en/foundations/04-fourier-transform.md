@@ -362,7 +362,7 @@ the excess coming entirely from phase. No shape returns less.
   function *is* its frequency response. The convolution theorem is what turns "integrate the
   response to every past kick" into "multiply by a curve", and it is the reason engineers speak
   of systems in the frequency domain at all.
-- **Wave packets (modules `12-wave-packets`, `13-dispersion`).** The same theorem with $x$ and
+- **Wave packets ([module 12](../fourier-waves/12-wave-packets.md), `13-dispersion`).** The same theorem with $x$ and
   $k$ in place of $t$ and $\omega$: a packet localised in space is a superposition spread in
   wavenumber, and the bandwidth theorem becomes the statement that a short pulse must spread.
 - **Coherence (module `27-coherence`).** A source's spectral width sets how long its

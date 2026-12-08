@@ -82,7 +82,7 @@ misconceptions:
   - id: packet-at-phase-velocity
     statement: "A pulse travels at the phase velocity, so a phase velocity above c would break relativity."
     assigned_module: 12-wave-packets
-    status: pending
+    status: addressed
   - id: spreading-is-damping
     statement: "A spreading pulse is being damped; dispersion dissipates its energy."
     assigned_module: 13-dispersion

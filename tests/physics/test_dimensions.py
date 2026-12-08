@@ -476,3 +476,58 @@ def test_standing_mode_wavenumbers_amplitudes_and_energies_have_consistent_units
         x.size,
     )
     assert waves.modal_energies(a, k, 20.0, 0.01).dtype == np.float64
+
+
+def test_dispersion_relations_velocities_and_spreading_time_have_consistent_units():
+    """All omega_* return 1/[time] for k in 1/[length]; v_p and v_g are speeds; tau is time."""
+    k = Quantity(2.0, "rad/m")
+    v = Quantity(20.0, "m/s")
+    g = Quantity(9.81, "m/s**2")
+    omega_max = Quantity(10.0, "rad/s")
+    spacing = Quantity(0.5, "m")
+    omega_p = Quantity(5.0e14, "rad/s")
+    omega0 = Quantity(8.0e14, "rad/s")
+    sigma0 = Quantity(5.0, "m")
+
+    w_nd = v * abs(k)
+    w_water = (g * abs(k)) ** 0.5
+    w_lattice = omega_max * np.abs(np.sin(0.5 * (k * spacing).to_base_units().magnitude))
+    w_plasma = (omega_p**2 + (C_LIGHT_Q * k) ** 2) ** 0.5
+    assert w_nd.check("1/[time]")
+    assert w_water.check("1/[time]")
+    assert w_lattice.check("1/[time]")
+    assert w_plasma.check("1/[time]")
+
+    # Material sketch: n^2 = 1 + omega_p^2 / (omega0^2 - omega^2) is dimensionless.
+    assert (omega_p**2 / (omega0**2 - (0.5 * omega0) ** 2)).check("[]")
+
+    # Phase and group velocities are speeds; v_p * v_g = c^2 for the plasma branch.
+    vp_water = w_water / k
+    vg_water = 0.5 * (g / k) ** 0.5
+    assert vp_water.check("[length]/[time]")
+    assert vg_water.check("[length]/[time]")
+
+    vp_plasma = w_plasma / k
+    vg_plasma = (C_LIGHT_Q**2 * k) / w_plasma
+    assert (vp_plasma * vg_plasma).check("[length]**2 / [time]**2")
+    assert np.isclose(
+        (vp_plasma * vg_plasma).to("m**2/s**2").magnitude,
+        (C_LIGHT_Q**2).to("m**2/s**2").magnitude,
+    )
+
+    # omega'' has units [length]^2 / [time], so tau = 2 sigma0^2 / |omega''| is a [time].
+    omega_dd_water = 0.25 * (g**0.5) * (k**-1.5)
+    tau_water = 2.0 * sigma0**2 / omega_dd_water
+    assert omega_dd_water.check("[length]**2 / [time]")
+    assert tau_water.check("[time]")
+
+    # Library functions return plain floats / arrays with matching numerical values.
+    assert np.isclose(waves.omega_deep_water(2.0, 9.81), w_water.to("1/s").magnitude)
+    assert np.isclose(waves.omega_nondispersive(2.0, 20.0), w_nd.to("1/s").magnitude)
+    assert np.isclose(waves.omega_lattice(2.0, 10.0, 0.5), w_lattice.to("1/s").magnitude)
+    assert np.isclose(waves.omega_plasma(2.0, 5.0e14), w_plasma.to("1/s").magnitude)
+    assert np.isclose(
+        waves.spreading_time(5.0, lambda kk: waves.omega_deep_water(kk, 9.81), 2.0),
+        tau_water.to("s").magnitude,
+        rtol=1e-6,
+    )

@@ -520,3 +520,9 @@ terms:
   - key: eigenfunction
     en: eigenfunction
     he: פונקציה עצמית
+  # Wave-packet vocabulary, deposited by module 12 (plans/part-04-fourier-waves.md section 5.2).
+  # `wave-packet`, `envelope`, `phase-velocity`, and `group-velocity` already exist above and are
+  # cited rather than re-deposited.
+  - key: carrier
+    en: carrier
+    he: גל נושא
