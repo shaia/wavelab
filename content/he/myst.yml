@@ -60,8 +60,18 @@ project:
         - file: waves/09-wave-energy-problems.md
         - file: waves/10-impedance.md
         - file: waves/10-impedance-problems.md
+    # Part IV — Fourier methods stop describing signals and become the physics of waves:
+    # confined standing modes, wave packets, and dispersion.
+    - title: גלי פורייה
+      children:
+        - file: fourier-waves/11-standing-waves.md
+        - file: fourier-waves/11-standing-waves-problems.md
+        - file: fourier-waves/12-wave-packets.md
+        - file: fourier-waves/12-wave-packets-problems.md
 site:
-  template: book-theme
+  # Pinned to the newest book-theme release supported by the locked mystmd 1.10.1; the bare
+  # `book-theme` alias fetches upstream main.zip and breaks whenever myst-theme bumps past it.
+  template: https://github.com/jupyter-book/myst-theme/releases/download/myst-to-react%401.4.1/book-theme.zip
   options:
     hide_outline: false
     folders: true

@@ -441,7 +441,7 @@ One calculation, many costumes. This is among the largest unifications the cours
 it is available here, on a rope, before any of the fields arrive.
 :::
 
-- **Standing waves.** `11-standing-waves` puts a junction at *each* end. With $r = \mp 1$ there,
+- **Standing waves.** [Module 11](../fourier-waves/11-standing-waves.md) puts a junction at *each* end. With $r = \mp 1$ there,
   a wave cannot escape and can only interfere with itself — which is what a mode is. The
   quantisation of allowed frequencies comes from these two reflection coefficients and nothing
   else.

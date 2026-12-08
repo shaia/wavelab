@@ -726,3 +726,105 @@ def test_the_junction_divides_the_pulses_energy_into_the_fractions_r_squared_and
             predicted_reflected, predicted_transmitted = waves.power_coefficients(z1, z2)
             assert abs(reflected - predicted_reflected) < 3e-4
             assert abs(transmitted - predicted_transmitted) < 3e-4
+
+
+def test_standing_modes_keep_their_energies_and_sum_to_total_energy():
+    """Each mode's energy is constant in time, and Parseval matches `total_energy`.
+
+    Take a triangular pluck on a fixed-fixed string, decompose it into modes, and compare
+    two independent books: the sum of `modal_energies` over the modes, and `total_energy`
+    integrated in space over the evolving string (`simulate_string`). Projecting the FDTD
+    displacement and velocity back onto the modes at every saved step shows each mode's
+    energy staying constant individually while the string passes through flat and back.
+    """
+    length = 1.0
+    pluck_point = 0.27
+    height = 0.01
+    cells = 400
+    dx = length / cells
+    x = np.arange(cells + 1) * dx
+    y0 = waves.pluck_shape(x, length, pluck_point, height)
+
+    # Analytical pluck potential energy: (1/2) T h^2 L / (x_p (L - x_p)).
+    exact_energy = (
+        0.5 * STRING_TENSION * height**2 * length / (pluck_point * (length - pluck_point))
+    )
+    k = waves.mode_wavenumbers(64, length, "fixed-fixed")
+    a_exact = waves.pluck_coefficients(64, length, pluck_point, height)
+    modal_sum = float(waves.modal_energies(a_exact, k, STRING_SPEED, STRING_MU).sum())
+    grid_energy = waves.total_energy(y0, np.zeros_like(y0), dx, STRING_TENSION, STRING_MU)
+
+    # First 64 modes capture >99.4% of the sharp corner's energy; the remainder sits in n > 64.
+    assert abs(grid_energy - exact_energy) / exact_energy < 1e-3
+    assert 0.99 < modal_sum / exact_energy < 1.0
+
+    # For a smooth 4-mode combination, modal sum and FDTD total energy match tightly, and
+    # each mode's own energy stays constant over two fundamental periods.
+    k4 = waves.mode_wavenumbers(4, length, "fixed-fixed")
+    a4 = np.array([0.004, -0.0015, 0.0008, 0.0004])
+    y_smooth = waves.modal_synthesize(a4, x, 0.0, length, STRING_SPEED, "fixed-fixed")
+    expected_e4 = waves.modal_energies(a4, k4, STRING_SPEED, STRING_MU)
+    period1 = 2.0 * length / STRING_SPEED
+    dt = 0.5 * dx / STRING_SPEED
+    n_steps = int(round(2.0 * period1 / dt))
+    run = waves.simulate_string(
+        y_smooth, np.zeros_like(y_smooth), dx, dt, STRING_TENSION, STRING_MU, n_steps, save_every=20
+    )
+
+    total = waves.total_energy(run.y, run.dydt, dx, STRING_TENSION, STRING_MU)
+    assert abs(total[0] - expected_e4.sum()) / expected_e4.sum() < 1e-3
+    assert np.ptp(total) / total[0] < 1e-4
+
+    # Project each saved FDTD snapshot onto the 4 modes:
+    # E_n(t) = (1/2) mu (omega_n^2 q_n^2 + qdot_n^2).
+    for frame in range(len(run.times)):
+        q = waves.modal_decompose(run.y[frame], x, length, 4, "fixed-fixed")
+        qdot = waves.modal_decompose(run.dydt[frame], x, length, 4, "fixed-fixed")
+        e_frame = waves.modal_energies(q, k4, STRING_SPEED, STRING_MU, b=qdot)
+        assert np.allclose(e_frame, expected_e4, rtol=5e-3)
+
+
+def test_a_standing_wave_at_the_flat_instant_holds_all_its_energy_as_kinetic():
+    """Falsifier for `flat-string-no-energy`: when y = 0 everywhere, E_K = E_total, not zero.
+
+    At t = 0 a released mode has maximum displacement and zero velocity (100% potential).
+    A quarter-period later the string is momentarily flat everywhere (0% potential) and every
+    element moves at maximum transverse speed (100% kinetic), with the exact same total energy.
+    Meanwhile the time-averaged energy flux vanishes at every station along the string.
+    """
+    length = 1.0
+    mode = 2
+    cells = 400
+    dx = length / cells
+    x = np.arange(cells + 1) * dx
+    k = waves.mode_wavenumbers(mode, length, "fixed-fixed")[-1]
+    omega = STRING_SPEED * k
+    period = 2.0 * np.pi / omega
+
+    amp = 0.005
+    y0 = amp * np.sin(k * x)
+    # Choose steps_per_quarter an exact integer so a saved frame lands right on t = T/4.
+    steps_per_quarter = 400
+    dt = (period / 4.0) / steps_per_quarter
+    assert STRING_SPEED * dt / dx < 1.0
+    run = waves.simulate_string(
+        y0, np.zeros_like(y0), dx, dt, STRING_TENSION, STRING_MU, 4 * steps_per_quarter
+    )
+
+    e_initial = waves.total_energy(run.y[0], run.dydt[0], dx, STRING_TENSION, STRING_MU)
+    flat = steps_per_quarter
+    u_k_flat = waves.kinetic_density(run.dydt[flat], STRING_MU)
+    u_p_flat = waves.potential_density(np.gradient(run.y[flat], dx), STRING_TENSION)
+    kinetic_flat = float(np.trapezoid(u_k_flat, x))
+    potential_flat = float(np.trapezoid(u_p_flat, x))
+
+    assert np.max(np.abs(run.y[flat])) < 1e-3 * amp
+    assert potential_flat < 1e-5 * e_initial
+    assert abs(kinetic_flat - e_initial) / e_initial < 1e-3
+
+    # Over one full period, time-averaged flux is zero at every interior station.
+    slopes = np.gradient(run.y[:-1], dx, axis=1)
+    flux = waves.energy_flux(slopes, run.dydt[:-1], STRING_TENSION)
+    peak_flux = float(np.max(np.abs(flux)))
+    assert peak_flux > 0.0
+    assert float(np.max(np.abs(flux.mean(axis=0)))) / peak_flux < 1e-4

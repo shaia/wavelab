@@ -502,3 +502,21 @@ terms:
   - key: free-end
     en: free end
     he: קצה חופשי
+  # Standing-wave and modal vocabulary, deposited by module 11 (plans/part-04-fourier-waves.md
+  # section 5.1). `standing-wave` already exists above and is cited rather than re-deposited.
+  - key: node
+    en: node
+    he: צומת
+  - key: antinode
+    en: antinode
+    he: בטן
+  - key: boundary-condition
+    en: boundary condition
+    he: תנאי שפה
+  - key: overtone
+    en: overtone
+    he: צליל עילי
+    he_reject: [אוברטון]
+  - key: eigenfunction
+    en: eigenfunction
+    he: פונקציה עצמית

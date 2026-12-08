@@ -484,7 +484,7 @@ stiffness divided by the inertia:
 :::
 
 - **Standing waves.** Put walls at both ends and the travelling halves come back.
-  `11-standing-waves` builds a string's modes from d'Alembert's two directions, and recovers
+  [Module 11](../fourier-waves/11-standing-waves.md) builds a string's modes from d'Alembert's two directions, and recovers
   module 07's $\sin(p\pi x/L)$ as the $N \to \infty$ limit of the chain's mode shapes.
 - **Dispersion.** The ideal string is non-dispersive by construction: $\omega = vk$ is a
   straight line. `13-dispersion` asks what happens when it is not, where a pulse spreads as it

@@ -576,3 +576,269 @@ def power_coefficients(
     if power_reflected.ndim == 0:
         return float(power_reflected), float(power_transmitted)
     return power_reflected, power_transmitted
+
+
+# ---------------------------------------------------------------------------
+# Part IV: standing waves and modal decomposition
+# ---------------------------------------------------------------------------
+
+MODAL_BOUNDARIES = ("fixed-fixed", "fixed-free", "free-free")
+
+
+def _validate_modal_boundary(boundary: str) -> None:
+    if boundary not in MODAL_BOUNDARIES:
+        raise ValueError(f"boundary must be one of {MODAL_BOUNDARIES}, not {boundary!r}")
+
+
+def _mode_indices(n_modes: int, boundary: str) -> np.ndarray:
+    """Mode numbers `n` in the order `mode_wavenumbers` and `modal_decompose` use."""
+    start = 0 if boundary == "free-free" else 1
+    return np.arange(start, start + n_modes, dtype=int)
+
+
+def mode_wavenumbers(
+    n_modes: int, length: float, boundary: str = "fixed-fixed"
+) -> np.ndarray:
+    """Allowed wavenumbers k_n [rad/m] of a uniform string of length L.
+
+    Confining a wave between two boundaries forces its spatial phase to match both ends at once,
+    turning the unbounded string's continuum of wavenumbers into a discrete ladder:
+
+    - `"fixed-fixed"`: y(0) = y(L) = 0  =>  k_n = n pi / L,         n = 1, 2, ..., n_modes.
+    - `"fixed-free"`:  y(0) = y_x(L) = 0  =>  k_n = (n - 1/2) pi / L, n = 1, 2, ..., n_modes
+      (odd quarter-wavelengths — the clarinet's missing even harmonics).
+    - `"free-free"`:   y_x(0) = y_x(L) = 0  =>  k_n = n pi / L,     n = 0, 1, ..., n_modes - 1,
+      including the n = 0 rigid-translation mode (k_0 = 0), which costs no stretching and
+      carries any centre-of-mass motion.
+
+    The allowed angular frequencies follow from the string's dispersion relation,
+    omega_n = v k_n.
+    """
+    if n_modes < 1:
+        raise ValueError("n_modes must be at least one")
+    if length <= 0:
+        raise ValueError("length must be positive")
+    _validate_modal_boundary(boundary)
+
+    if boundary == "fixed-fixed":
+        return np.arange(1, n_modes + 1, dtype=float) * (np.pi / float(length))
+    if boundary == "fixed-free":
+        return (np.arange(1, n_modes + 1, dtype=float) - 0.5) * (np.pi / float(length))
+    return np.arange(0, n_modes, dtype=float) * (np.pi / float(length))
+
+
+def mode_shape(
+    x: np.ndarray, n: int, length: float, boundary: str = "fixed-fixed"
+) -> np.ndarray:
+    """L^2-orthonormal eigenfunction phi_n(x) [m^(-1/2)] for mode n on [0, L].
+
+    Normalised so that integral_0^L phi_m(x) phi_n(x) dx = delta_{mn}:
+
+    - `"fixed-fixed"` (n >= 1): sqrt(2/L) sin(n pi x / L)
+    - `"fixed-free"`  (n >= 1): sqrt(2/L) sin((n - 1/2) pi x / L)
+    - `"free-free"`   (n >= 0): sqrt(1/L) for n = 0, sqrt(2/L) cos(n pi x / L) for n >= 1.
+
+    Using unit L^2 norm keeps the inner product a_n = integral_0^L psi0(x) phi_n(x) dx free of
+    boundary-dependent prefactors and makes each mode's energy (1/2) mu (v k_n)^2 a_n^2 —
+    an ordinary harmonic oscillator of mass mu and frequency omega_n = v k_n, with no extra
+    factor of L to carry around.
+    """
+    if length <= 0:
+        raise ValueError("length must be positive")
+    _validate_modal_boundary(boundary)
+    positions = np.asarray(x, dtype=float)
+    min_n = 0 if boundary == "free-free" else 1
+    if n < min_n:
+        raise ValueError(f"mode number n must be >= {min_n} for boundary {boundary!r}, got {n}")
+
+    length_f = float(length)
+    if boundary == "fixed-fixed":
+        return np.sqrt(2.0 / length_f) * np.sin((n * np.pi / length_f) * positions)
+    if boundary == "fixed-free":
+        return np.sqrt(2.0 / length_f) * np.sin(((n - 0.5) * np.pi / length_f) * positions)
+    if n == 0:
+        return np.full(positions.shape, np.sqrt(1.0 / length_f), dtype=float)
+    return np.sqrt(2.0 / length_f) * np.cos((n * np.pi / length_f) * positions)
+
+
+def _basis_matrix(x: np.ndarray, n_modes: int, length: float, boundary: str) -> np.ndarray:
+    """Stack the first `n_modes` orthonormal eigenfunctions as rows of shape (n_modes, len(x))."""
+    indices = _mode_indices(n_modes, boundary)
+    return np.vstack([mode_shape(x, int(n), length, boundary) for n in indices])
+
+
+def modal_decompose(
+    psi0: np.ndarray,
+    x: np.ndarray,
+    length: float,
+    n_modes: int,
+    boundary: str = "fixed-fixed",
+) -> np.ndarray:
+    """Project an initial profile onto the first `n_modes` standing modes, a_n = <psi0, phi_n>.
+
+    Computes a_n = integral_0^L psi0(x) phi_n(x) dx by the trapezoid rule on the grid `x`.
+    This is module 03's Fourier-series coefficient formula moved from time to space: orthogonality
+    of the eigenfunctions extracts each mode's share independently of every other mode.
+
+    When `psi0` is an initial displacement [m], `a` has units m^(3/2); passing an initial
+    transverse velocity v0 [m/s] yields the initial modal velocities `b` [m^(3/2)/s] that
+    `modal_synthesize` accepts for a struck string.
+    """
+    profile = np.asarray(psi0, dtype=float)
+    positions = np.asarray(x, dtype=float)
+    if profile.ndim != 1 or positions.ndim != 1 or profile.shape != positions.shape:
+        raise ValueError("psi0 and x must be one-dimensional arrays of the same shape")
+    if positions.size < 2:
+        raise ValueError("x must contain at least two grid points")
+    if n_modes < 1:
+        raise ValueError("n_modes must be at least one")
+    if length <= 0:
+        raise ValueError("length must be positive")
+    _validate_modal_boundary(boundary)
+
+    basis = _basis_matrix(positions, n_modes, length, boundary)
+    return np.trapezoid(basis * profile[np.newaxis, :], positions, axis=-1)
+
+
+def modal_synthesize(
+    a: np.ndarray,
+    x: np.ndarray,
+    t: float | np.ndarray,
+    length: float,
+    v: float,
+    boundary: str = "fixed-fixed",
+    b: np.ndarray | None = None,
+) -> np.ndarray:
+    """Reconstruct the string field psi(x, t) from modal amplitudes and (optional) velocities.
+
+        psi(x, t) = sum_n phi_n(x) [a_n cos(omega_n t) + (b_n / omega_n) sin(omega_n t)],
+
+    with omega_n = v k_n. Each mode evolves as an independent module-01 harmonic oscillator —
+    part II's normal-coordinate picture carried to a continuum. For a free-free string's n = 0
+    mode (omega_0 = 0), the oscillator reduces to uniform translation, a_0 + b_0 t.
+
+    Omitting `b` evolves a release from rest (a pluck). Passing `b = modal_decompose(v0, ...)`
+    evolves a struck string (a piano hammer) or any mixed initial state. `t` may be a scalar,
+    returning shape (len(x),), or a 1-D array, returning shape (len(t), len(x)).
+    """
+    amplitudes = np.asarray(a, dtype=float)
+    positions = np.asarray(x, dtype=float)
+    if amplitudes.ndim != 1 or amplitudes.size < 1:
+        raise ValueError("a must be a non-empty one-dimensional array")
+    if positions.ndim != 1:
+        raise ValueError("x must be a one-dimensional array")
+    if length <= 0:
+        raise ValueError("length must be positive")
+    if v <= 0:
+        raise ValueError("v must be positive")
+    _validate_modal_boundary(boundary)
+
+    velocities = None if b is None else np.asarray(b, dtype=float)
+    if velocities is not None and velocities.shape != amplitudes.shape:
+        raise ValueError("b must have the same shape as a")
+
+    n_modes = amplitudes.size
+    omegas = float(v) * mode_wavenumbers(n_modes, length, boundary)
+    basis = _basis_matrix(positions, n_modes, length, boundary)
+    times = np.atleast_1d(np.asarray(t, dtype=float))
+
+    # Each mode's time factor: shape (len(times), n_modes).
+    phase = times[:, np.newaxis] * omegas[np.newaxis, :]
+    modal_q = amplitudes[np.newaxis, :] * np.cos(phase)
+    if velocities is not None:
+        sin_factor = np.where(
+            omegas[np.newaxis, :] > 0.0,
+            np.sin(phase) / np.where(omegas[np.newaxis, :] > 0.0, omegas[np.newaxis, :], 1.0),
+            times[:, np.newaxis],
+        )
+        modal_q = modal_q + velocities[np.newaxis, :] * sin_factor
+
+    field = modal_q @ basis
+    return field[0] if np.ndim(t) == 0 else field
+
+
+def modal_energies(
+    a: np.ndarray,
+    k: np.ndarray,
+    v: float,
+    mu: float,
+    b: np.ndarray | None = None,
+) -> np.ndarray:
+    """Energy stored in each standing mode, E_n = (1/2) mu (v k_n)^2 a_n^2 + (1/2) mu b_n^2 [J].
+
+    Because the eigenfunctions phi_n are L^2-orthonormal, cross-terms between modes vanish in
+    both the kinetic and potential energy integrals, and total string energy equals sum_n E_n
+    (Parseval's theorem in space). Each E_n is separately constant in time: normal modes do not
+    trade energy with one another, whether on a coupled chain (module 07) or on a string.
+
+    Omitting `b` gives the energy of a release from rest (pluck). Passing initial modal
+    velocities `b` includes each mode's initial kinetic energy — including (1/2) mu b_0^2 for
+    the free-free n = 0 translation mode where k_0 = 0.
+    """
+    amplitudes = np.asarray(a, dtype=float)
+    wavenumbers = np.asarray(k, dtype=float)
+    if amplitudes.ndim != 1 or amplitudes.shape != wavenumbers.shape:
+        raise ValueError("a and k must be one-dimensional arrays of the same shape")
+    if np.any(wavenumbers < 0):
+        raise ValueError("k must be non-negative")
+    if v <= 0:
+        raise ValueError("v must be positive")
+    if mu <= 0:
+        raise ValueError("mu must be positive")
+
+    omegas = float(v) * wavenumbers
+    energies = 0.5 * float(mu) * (omegas**2) * (amplitudes**2)
+    if b is not None:
+        velocities = np.asarray(b, dtype=float)
+        if velocities.shape != amplitudes.shape:
+            raise ValueError("b must have the same shape as a")
+        energies = energies + 0.5 * float(mu) * (velocities**2)
+    return energies
+
+
+def pluck_shape(
+    x: np.ndarray, length: float, pluck_point: float, height: float = 1.0
+) -> np.ndarray:
+    """Triangular pluck of height `height` [m] at `pluck_point` on a fixed-fixed string [0, L].
+
+    A string pulled aside at one point x_p and held still settles into two straight segments
+    because equilibrium requires y_xx = 0 everywhere except under the finger. The corner at
+    x_p is what loads the spectrum: its slope jump produces modal amplitudes decaying as 1/n^2
+    and zeros out every harmonic whose node sits at x_p.
+    """
+    if length <= 0:
+        raise ValueError("length must be positive")
+    if not (0.0 < pluck_point < length):
+        raise ValueError("pluck_point must lie strictly between 0 and length")
+    positions = np.asarray(x, dtype=float)
+    left = float(height) * positions / float(pluck_point)
+    right = float(height) * (float(length) - positions) / (float(length) - float(pluck_point))
+    triangle = np.where(positions <= pluck_point, left, right)
+    return np.where((positions >= 0.0) & (positions <= length), triangle, 0.0)
+
+
+def pluck_coefficients(
+    n_modes: int, length: float, pluck_point: float, height: float = 1.0
+) -> np.ndarray:
+    """Exact modal amplitudes a_n [m^(3/2)] of `pluck_shape` on the fixed-fixed orthonormal basis.
+
+        a_n = sqrt(2) * height * L^(5/2) / (pi^2 n^2 x_p (L - x_p)) * sin(n pi x_p / L).
+
+    Two pieces of musical acoustics live in this one formula. The factor 1/n^2 is module 03's
+    smoothness ladder applied to a corner in space, so the L^2 truncation error falls as
+    N^(-3/2). And the factor sin(n pi x_p / L) vanishes whenever mode n has a node at the
+    pluck point: pluck at L/2 and every even harmonic disappears; pluck at L/3 and every third
+    does. A guitar pick's position along the string is a graphic equalizer.
+    """
+    if n_modes < 1:
+        raise ValueError("n_modes must be at least one")
+    if length <= 0:
+        raise ValueError("length must be positive")
+    if not (0.0 < pluck_point < length):
+        raise ValueError("pluck_point must lie strictly between 0 and length")
+
+    n = np.arange(1, n_modes + 1, dtype=float)
+    length_f = float(length)
+    xp = float(pluck_point)
+    prefactor = np.sqrt(2.0) * float(height) * (length_f**2.5) / (np.pi**2 * xp * (length_f - xp))
+    return prefactor * np.sin(n * np.pi * xp / length_f) / (n**2)

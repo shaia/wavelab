@@ -493,7 +493,7 @@ does guided modes, and neither introduces any idea that is not on this page.
 - **The wave equation.** [Module 08](../waves/08-wave-equation.md) starts where the derivation
   above stops, with the second difference becoming a second derivative. Everything from Part III
   onwards is a continuous medium, and this is the last time you can count the pieces.
-- **Standing waves.** `11-standing-waves` finds the string's shapes as a boundary-value problem
+- **Standing waves.** [Module 11](../fourier-waves/11-standing-waves.md) finds the string's shapes as a boundary-value problem
   and gets $\sin(p\pi x/L)$ — the $N \to \infty$ limit of this page's $a_p(j)$, with the same
   integer $p$ counting the same nodes.
 - **Dispersion in general.** `13-dispersion` takes $\omega(k)$ as a subject in its own right,
